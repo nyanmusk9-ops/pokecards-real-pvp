@@ -1,0 +1,2323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PokeCards</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bezel:#1c1f2b;
+    --bezel-light:#2c3142;
+    --screen-border:#0c0d14;
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    margin:0;
+    background:#10131c;
+    min-height:100vh;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    font-family:Verdana, Arial, sans-serif;
+    color:#cfd3e6;
+    user-select:none;
+    overflow:hidden;
+  }
+  .console{
+    width:100vw;
+    height:100vh;
+    padding:0;
+    border-radius:0;
+    background:linear-gradient(180deg,#0f1720,#111827);
+    box-shadow:none;
+    position:relative;
+  }
+  .console:after{ content:""; display:none; }
+  .screen-frame{
+    width:100vw;
+    height:100vh;
+    padding:0;
+    border-radius:0;
+    background:linear-gradient(180deg,#0f1720,#111827);
+    box-shadow:none;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+  }
+  canvas{
+    display:block;
+    image-rendering:pixelated;
+    image-rendering:crisp-edges;
+    filter:contrast(1.03) saturate(1.08);
+    aspect-ratio:320 / 288;
+    width:min(100vw, calc(100vh * 320 / 288));
+    height:auto;
+    max-height:100vh;
+    background:#9bd48b;
+    border-radius:0;
+    cursor:pointer;
+  }
+  /* en plein écran : on remplit l'espace, plus gros */
+  :fullscreen .console, :-webkit-full-screen .console{ }
+  :fullscreen canvas{ width:min(96vw, calc(92vh * 320 / 288)); }
+  .fs-btn{ display:none; }
+  .fs-btn:hover{ background:#3a4366; color:#fff; }
+  .hint{ display:none; }
+  .hint b{color:#aeb4d6;}
+
+  #phantomConnectBar{
+    position:fixed;
+    top:12px;
+    right:12px;
+    z-index:99999;
+    display:flex;
+    gap:8px;
+    align-items:stretch;
+    font-family:'Press Start 2P', monospace;
+  }
+  #phantomConnectBtn{
+    font-family:'Press Start 2P', monospace;
+    font-size:9px;
+    line-height:1.3;
+    letter-spacing:.5px;
+    text-transform:uppercase;
+    color:#fff;
+    padding:11px 13px;
+    border:3px solid #11151f;
+    border-radius:7px;
+    background:#8b5cf6;
+    cursor:pointer;
+    box-shadow:3px 3px 0 rgba(0,0,0,.4), inset 0 3px 0 rgba(255,255,255,.28);
+    transition:transform .04s ease, filter .1s ease;
+  }
+  #phantomConnectBtn:hover{ filter:brightness(1.08); }
+  #phantomConnectBtn:active{
+    transform:translate(3px,3px);
+    box-shadow:0 0 0 rgba(0,0,0,.4), inset 0 3px 0 rgba(255,255,255,.28);
+  }
+  #phantomConnectBtn.connected{ background:#2e9e4f; }
+  #phantomStatus{
+    display:flex;
+    align-items:center;
+    font-family:'Press Start 2P', monospace;
+    font-size:8px;
+    line-height:1.4;
+    letter-spacing:.5px;
+    color:#cfe0ff;
+    background:#283044;
+    border:3px solid #11151f;
+    border-radius:7px;
+    padding:0 11px;
+    box-shadow:3px 3px 0 rgba(0,0,0,.35);
+  }
+  #playersOnline{
+    display:flex;
+    align-items:center;
+    gap:7px;
+    font-family:'Press Start 2P', monospace;
+    font-size:8px;
+    letter-spacing:.5px;
+    color:#bff5c8;
+    background:#1d3326;
+    border:3px solid #11151f;
+    border-radius:7px;
+    padding:0 11px;
+    box-shadow:3px 3px 0 rgba(0,0,0,.35);
+  }
+  #playersOnline .dot{
+    width:8px; height:8px; border-radius:50%;
+    background:#3ad44f;
+    animation:pulseDot 1.6s infinite;
+  }
+  @keyframes pulseDot{
+    0%{ box-shadow:0 0 0 0 rgba(58,212,79,.55); }
+    70%{ box-shadow:0 0 0 6px rgba(58,212,79,0); }
+    100%{ box-shadow:0 0 0 0 rgba(58,212,79,0); }
+  }
+
+</style>
+<script src="/socket.io/socket.io.js"></script>
+</head>
+<body>
+
+<div id="phantomConnectBar">
+  <div id="playersOnline"><span class="dot"></span><span id="playersCount">—</span>&nbsp;ONLINE</div>
+  <div id="phantomStatus">WALLET OFF</div>
+  <button id="phantomConnectBtn">Connect Phantom</button>
+</div>
+
+
+<button class="fs-btn" id="fsBtn">&#9974; FULLSCREEN</button>
+
+<div class="console">
+  <div class="screen-frame">
+    <canvas id="game" width="320" height="288"></canvas>
+  </div>
+</div>
+
+<p class="hint">
+  <b>MOUSE</b> click buttons/cards &nbsp;&middot;&nbsp; dismantle feeds power &nbsp;&middot;&nbsp; <b>F</b> fullscreen
+</p>
+
+<div id="nameModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.65); z-index:9999; align-items:center; justify-content:center;">
+  <div style="background:#f7f8ef; border:3px solid #283044; border-radius:12px; padding:18px; width:min(86vw,300px); text-align:center; font-family:'Press Start 2P',monospace;">
+    <div style="font-size:9px; color:#283044; line-height:1.5; margin-bottom:12px;">CHOOSE A USERNAME</div>
+    <input id="nameField" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false"
+      style="width:100%; box-sizing:border-box; font-family:'Press Start 2P',monospace; font-size:11px; padding:9px; border:2px solid #9aa8c8; border-radius:6px; text-transform:uppercase; text-align:center; outline:none;">
+    <button id="nameOk" style="margin-top:14px; font-family:'Press Start 2P',monospace; font-size:9px; color:#fff; background:#2e9e4f; border:2px solid #11151f; border-radius:8px; padding:10px 18px; cursor:pointer;">OK</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+const CARDS_MINT = "DDwTGCjAVsEFfvAMV3ZX5353LW4E2gMMANb5Lj9Ppump"; // token MAINNET (pump.fun)
+// RPC MAINNET — on en essaie plusieurs (sans clé). Pour la prod, un RPC dédié
+// (ex: Helius "https://mainnet.helius-rpc.com/?api-key=XXXX") est le plus fiable.
+const SOLANA_RPCS = [
+  "https://solana-rpc.publicnode.com",
+  "https://api.mainnet-beta.solana.com"
+];
+const SOLANA_RPC = SOLANA_RPCS[0];
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+ctx.imageSmoothingEnabled = false;
+const W = 320, H = 288;
+
+/* ============================================================
+   AUDIO
+   ============================================================ */
+const audio = new (window.AudioContext || window.webkitAudioContext)();
+function beep(freq = 440, dur = 0.12, type = "square", vol = 0.18){
+  if(audio.state === "suspended") audio.resume();
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.type = type; o.frequency.value = freq; g.gain.value = vol;
+  o.connect(g); g.connect(audio.destination);
+  o.start(); g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + dur);
+  o.stop(audio.currentTime + dur);
+}
+function noise(dur = 0.18, vol = 0.25){
+  if(audio.state === "suspended") audio.resume();
+  const n = Math.floor(audio.sampleRate * dur);
+  const buf = audio.createBuffer(1, n, audio.sampleRate);
+  const data = buf.getChannelData(0);
+  for(let i = 0; i < n; i++) data[i] = (Math.random()*2-1)*(1-i/n);
+  const src = audio.createBufferSource(), g = audio.createGain();
+  g.gain.value = vol; src.buffer = buf; src.connect(g); g.connect(audio.destination); src.start();
+}
+function jingle(notes){ let t=0; for(const [f,d] of notes){ setTimeout(()=>beep(f,d,"square",0.2), t*1000); t+=d; } }
+
+/* ============================================================
+   HUB / WALLET (localStorage sécurisé)
+   ============================================================ */
+function lsGet(k,d){ try{ const v=localStorage.getItem(k); return v==null?d:v; }catch(e){ return d; } }
+function lsSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+
+let screen = "hub";          // hub | packs | team | battle
+let hubCursor = 0;
+let packCursor = 0;
+let teamCursor = 0;
+let collectionCursor = 0;
+let arenaCursor = 0;
+let currentStake = 0;
+let powerTargetId = null;
+let dismantleMode = false;
+let selectedMaterials = [];
+let walletConnected = false;
+let walletAddress = "";
+let coins = 0; // real $CARDS balance from Phantom/devnet
+let playerName = lsGet("cardArenaName", "PLAYER");
+let nameSet = lsGet("cardArenaNameSet", "") === "1";
+if(!nameSet) screen = "welcome";          // écran d'accueil au premier lancement
+function editName(){
+  const modal = document.getElementById("nameModal");
+  const field = document.getElementById("nameField");
+  field.value = nameSet ? playerName : "";
+  modal.style.display = "flex";
+  setTimeout(()=>{ field.focus(); field.select(); }, 30);
+}
+function commitName(){
+  const field = document.getElementById("nameField");
+  const clean = String(field.value).trim().replace(/[^A-Za-z0-9 _-]/g, "").slice(0,12).toUpperCase();
+  playerName = clean || "PLAYER";
+  nameSet = true;
+  lsSet("cardArenaName", playerName);
+  lsSet("cardArenaNameSet", "1");
+  document.getElementById("nameModal").style.display = "none";
+  beep(660,.06);
+  if(screen === "welcome") screen = "hub";
+}
+let ownedCards = JSON.parse(lsGet("cardArenaCards", "[]"));
+let equippedIds = JSON.parse(lsGet("cardArenaEquipped", "[]"));
+let latestPackPulls = [];
+let onlineStatus = "OFFLINE";
+let matchedOpponent = "";
+let socket = null;
+let onlineRoomId = null;
+let onlineSide = null;
+let onlineOpponentWallet = null;
+let onlineOpponentTeam = [];
+let onlineBattleReady = false;
+let waitingForOpponentMove = false;
+let pvpMode = false;
+let localTurn = true;
+saveProfile();
+
+const cardDatabase = [
+  {name:"PIKACHU", rarity:"COMMON", type:"elec", power:52},
+  {name:"PIDGEY", rarity:"COMMON", type:"normal", power:34},
+  {name:"RATTATA", rarity:"COMMON", type:"normal", power:33},
+  {name:"CATERPIE", rarity:"COMMON", type:"grass", power:28},
+  {name:"SQUIRTLE", rarity:"RARE", type:"water", power:58},
+  {name:"BULBASAUR", rarity:"RARE", type:"grass", power:57},
+  {name:"CHARMANDER", rarity:"RARE", type:"fire", power:60},
+  {name:"EEVEE", rarity:"RARE", type:"normal", power:55},
+  {name:"GENGAR", rarity:"EPIC", type:"ghost", power:86},
+  {name:"LAPRAS", rarity:"EPIC", type:"water", power:82},
+  {name:"DRAGONITE", rarity:"EPIC", type:"normal", power:94},
+  {name:"CHARIZARD", rarity:"LEGENDARY", type:"fire", power:120},
+  {name:"MEWTWO", rarity:"LEGENDARY", type:"psy", power:135},
+  {name:"ZAPDOS", rarity:"LEGENDARY", type:"elec", power:126}
+];
+
+
+function normalizeCard(c){
+  // migration : anciennes cartes stockées en texte (ex "COMMON CARD")
+  if(c == null || typeof c !== "object"){
+    const r = String(c || "").split(" ")[0].toUpperCase();
+    const rarity = ["COMMON","RARE","EPIC","LEGENDARY"].includes(r) ? r : "COMMON";
+    return randomCardByRarity(rarity);
+  }
+  if(!c.name) return randomCardByRarity(c.rarity || "COMMON");
+  if(!c.rarity || !c.type){
+    const db = cardDatabase.find(d => d.name === String(c.name).toUpperCase());
+    if(!c.rarity) c.rarity = db ? db.rarity : "COMMON";
+    if(!c.type)   c.type   = db ? db.type   : "normal";
+  }
+  if(!c.id) c.id = Date.now() + "-" + Math.random().toString(16).slice(2);
+  if(!c.level) c.level = 1;
+  if(!c.basePower) c.basePower = c.power || 10;
+  c.power = c.power || (c.basePower + (c.level - 1) * 6);
+  return c;
+}
+ownedCards = ownedCards.map(normalizeCard);
+saveProfile();
+const rarityRank = {COMMON:1, RARE:2, EPIC:3, LEGENDARY:4};
+const rarityColors = {COMMON:"#8fa3ad", RARE:"#3aa8ff", EPIC:"#b45cff", LEGENDARY:"#f2c200"};
+const packOptions = [
+  {name:"BASIC PACK", cost:2000,  cards:2, odds:{COMMON:72, RARE:23, EPIC:5, LEGENDARY:0}},
+  {name:"RARE PACK",  cost:8000,  cards:3, odds:{COMMON:38, RARE:45, EPIC:15, LEGENDARY:2}},
+  {name:"EPIC PACK",  cost:20000, cards:3, odds:{COMMON:12, RARE:38, EPIC:40, LEGENDARY:10}}
+];
+function saveProfile(){ lsSet("cardArenaCoins", String(coins)); lsSet("cardArenaCards", JSON.stringify(ownedCards)); lsSet("cardArenaEquipped", JSON.stringify(equippedIds)); }
+
+function getPhantomProvider(){
+  if(window.phantom && window.phantom.solana && window.phantom.solana.isPhantom){
+    return window.phantom.solana;
+  }
+  if(window.solana && window.solana.isPhantom){
+    return window.solana;
+  }
+  return null;
+}
+function shortWallet(){
+  if(!walletConnected || !walletAddress) return "CONNECT";
+  return walletAddress.slice(0,4) + "..." + walletAddress.slice(-4);
+}
+function updatePhantomButton(){
+  const btn = document.getElementById("phantomConnectBtn");
+  const status = document.getElementById("phantomStatus");
+  if(!btn || !status) return;
+
+  if(walletConnected && walletAddress){
+    btn.textContent = "Disconnect";
+    btn.classList.add("connected");
+    status.textContent = shortWallet() + "  " + coins.toLocaleString() + "C";
+  }else{
+    btn.textContent = "Connect Phantom";
+    btn.classList.remove("connected");
+    status.textContent = "WALLET OFF";
+  }
+}
+async function fetchCardsBalance(owner){
+  const body = {
+    jsonrpc:"2.0",
+    id:1,
+    method:"getTokenAccountsByOwner",
+    params:[
+      owner,
+      {mint: CARDS_MINT},
+      {encoding:"jsonParsed", commitment:"confirmed"}
+    ]
+  };
+  for(const url of SOLANA_RPCS){
+    try{
+      const res = await fetch(url, {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify(body)
+      });
+      if(!res.ok){ console.warn("RPC HTTP", res.status, url); continue; }
+      const json = await res.json();
+      if(json.error){ console.warn("RPC error", json.error, url); continue; }
+      const accounts = (json.result && json.result.value) || [];
+      let total = 0;
+      for(const acc of accounts){
+        total += acc.account.data.parsed.info.tokenAmount.uiAmount || 0;
+      }
+      console.log("[$CARDS] solde =", total, "via", url);
+      return total;
+    }catch(e){
+      console.warn("RPC failed", url, e);
+    }
+  }
+  console.warn("[$CARDS] tous les RPC ont échoué");
+  return 0;
+}
+function isMobileUA(){ return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent||""); }
+function waitForProvider(timeout=1200){
+  return new Promise(resolve=>{
+    const start=Date.now();
+    (function check(){
+      const p=getPhantomProvider();
+      if(p) return resolve(p);
+      if(Date.now()-start>timeout) return resolve(null);
+      setTimeout(check,80);
+    })();
+  });
+}
+async function connectPhantomWallet(){
+  try{
+    let provider = getPhantomProvider();
+    if(!provider) provider = await waitForProvider(1200);   // laisse Phantom s'injecter
+
+    if(!provider){
+      const onFile = location.protocol === "file:";
+      const msg = isMobileUA()
+        ? "Ouvre ce jeu dans le NAVIGATEUR de l'app Phantom (Phantom > onglet navigateur > colle le lien)."
+        : onFile
+          ? "Phantom non détecté.\n\nTu as ouvert le fichier en local (file://). Solutions :\n1) Installe l'extension Phantom (Chrome/Brave), ET\n2) active 'Allow access to file URLs' pour Phantom dans chrome://extensions,\n   OU lance le jeu via un petit serveur (ex: python3 -m http.server puis http://localhost:8000)."
+          : "Phantom non détecté. Installe l'extension Phantom dans Chrome/Brave puis recharge la page.";
+      message = "Phantom not detected.";
+      alert(msg);
+      beep(120,.15);
+      updatePhantomButton();
+      return false;
+    }
+
+    const resp = await provider.connect();
+    walletAddress = resp.publicKey.toString();
+    walletConnected = true;
+
+    message = "Checking $CARDS balance...";
+    coins = await fetchCardsBalance(walletAddress);
+
+    saveProfile();
+    updatePhantomButton();
+
+    message = coins > 0 ? "$CARDS holder verified!" : "No $CARDS found in wallet.";
+    beep(720,.07);
+    return true;
+  }catch(e){
+    console.warn("Phantom connect error", e);
+    walletConnected = false;
+    walletAddress = "";
+    coins = 0;
+    saveProfile();
+    updatePhantomButton();
+    message = "Wallet connection rejected.";
+    beep(120,.15);
+    return false;
+  }
+}
+async function disconnectWallet(){
+  try{
+    const provider = getPhantomProvider();
+    if(provider && provider.disconnect) await provider.disconnect();
+  }catch(e){}
+  walletConnected = false;
+  walletAddress = "";
+  coins = 0;
+  saveProfile();
+  updatePhantomButton();
+  message = "Wallet disconnected.";
+  beep(220,.06);
+}
+async function requireWallet(){
+  if(walletConnected && walletAddress){
+    coins = await fetchCardsBalance(walletAddress);
+    saveProfile();
+    updatePhantomButton();
+    if(coins > 0) return true;
+    message = "No $CARDS found in wallet.";
+    return false;
+  }
+
+  const ok = await connectPhantomWallet();
+  return ok && coins > 0;
+}
+
+
+
+function updatePlayersOnline(count){
+  const el = document.getElementById("playersCount");
+  if(el) el.textContent = String(count);
+}
+
+function ensureSocket(){
+  if(socket) return socket;
+  socket = io();
+
+  socket.on("connect", ()=>{
+    onlineStatus = "CONNECTED";
+  });
+
+  socket.on("online_count", (count)=>updatePlayersOnline(count));
+
+  socket.on("match_waiting", (data)=>{
+    onlineStatus = "MATCHMAKING";
+    message = data.message || "Waiting for another holder...";
+  });
+
+  socket.on("match_found", (data)=>{
+    onlineRoomId = data.roomId;
+    onlineSide = data.side;
+    onlineOpponentWallet = data.opponentWallet;
+    onlineOpponentTeam = data.opponentTeam || [];
+    matchedOpponent = "Holder " + onlineOpponentWallet.slice(0,4) + "..." + onlineOpponentWallet.slice(-4);
+    onlineStatus = "MATCH FOUND";
+    onlineBattleReady = true;
+    pvpMode = true;
+    localTurn = onlineSide === "A";
+    message = "Matched vs " + matchedOpponent + "!";
+    beep(880,.10);
+  });
+
+  socket.on("battle_state", (data)=>applyServerBattleState(data));
+
+  socket.on("opponent_left", ()=>{
+    message = "Opponent left the match.";
+    onlineStatus = "OFFLINE";
+    pvpMode = false;
+    onlineRoomId = null;
+    waitingForOpponentMove = false;
+    beep(120,.15);
+  });
+
+  socket.on("match_error", (err)=>{
+    message = err.message || "Online error.";
+    onlineStatus = "ERROR";
+    waitingForOpponentMove = false;
+    beep(120,.15);
+  });
+
+  return socket;
+}
+
+function serializeTeamForOnline(){
+  cleanEquipped();
+  const team = getEquippedCards();
+  const fallback = getSortedCards().slice(0,3);
+  const chosen = team.length ? team : fallback;
+  return chosen.slice(0,3).map(c=>({
+    id:c.id, name:c.name, rarity:c.rarity, type:c.type,
+    level:c.level || 1, power:c.power || c.basePower || 10,
+    basePower:c.basePower || c.power || 10
+  }));
+}
+
+function makeAttacksForCard(c){
+  const type = c.type || "normal";
+  const power = c.power || c.basePower || 30;
+  return [
+    {name:"STRIKE", power:Math.max(12, Math.floor(power*0.24)), type:"normal"},
+    {name:"BURST", power:Math.max(16, Math.floor(power*0.32)), type:type},
+    {name:"QUICK HIT", power:Math.max(14, Math.floor(power*0.27)), type:"normal"},
+    {name:"POWER MOVE", power:Math.max(20, Math.floor(power*0.42)), type:type}
+  ];
+}
+
+function makeFighterFromOnlineCard(c){
+  const p = c.power || c.basePower || 30;
+  const hp = Math.max(60, Math.floor(80 + p * 0.9));
+  return {
+    id:c.id, name:c.name || "CARD", rarity:c.rarity || "COMMON",
+    type:c.type || "normal", level:c.level || 1, power:p,
+    maxHp:hp, hp:hp, displayHp:hp, attacks:makeAttacksForCard(c)
+  };
+}
+
+async function beginOnlineMatchmaking(){
+  if(!(await requireWallet())) return false;
+  const s = ensureSocket();
+  onlineStatus = "MATCHMAKING";
+  matchedOpponent = "";
+  onlineBattleReady = false;
+  pvpMode = false;
+  message = "Searching real $CARDS holder...";
+  beep(620,.08);
+
+  s.emit("join_matchmaking", {
+    wallet: walletAddress,
+    balance: coins,
+    team: serializeTeamForOnline()
+  });
+  return true;
+}
+
+function startOnlineBattleFromMatch(){
+  pvpMode = true;
+  playerTeam = serializeTeamForOnline().map(makeFighterFromOnlineCard);
+  enemyTeam = (onlineOpponentTeam || []).map(makeFighterFromOnlineCard);
+  if(enemyTeam.length === 0) enemyTeam = [makeEnemyFighter(), makeEnemyFighter(), makeEnemyFighter()];
+
+  playerIndex = 0;
+  enemyIndex = 0;
+  loadPlayerFighter(0);
+  loadEnemyFighter(0);
+
+  state = "main";
+  cursor = 0;
+  screen = "battle";
+  message = localTurn ? "Your turn. Choose a move." : "Opponent's turn...";
+  waitingForOpponentMove = !localTurn;
+  beep(680,.08);
+}
+
+function applyServerBattleState(data){
+  if(!pvpMode) return;
+  if(data.message) message = data.message;
+
+  if(data.playerStates){
+    const myState = data.playerStates[onlineSide];
+    const enemyState = data.playerStates[onlineSide === "A" ? "B" : "A"];
+
+    if(myState){
+      playerIndex = myState.activeIndex;
+      playerTeam.forEach((f,i)=>{
+        if(myState.team[i]){
+          f.hp = myState.team[i].hp;
+          f.displayHp = myState.team[i].hp;
+        }
+      });
+      loadPlayerFighter(playerIndex);
+    }
+
+    if(enemyState){
+      enemyIndex = enemyState.activeIndex;
+      enemyTeam.forEach((f,i)=>{
+        if(enemyState.team[i]){
+          f.hp = enemyState.team[i].hp;
+          f.displayHp = enemyState.team[i].hp;
+        }
+      });
+      loadEnemyFighter(enemyIndex);
+    }
+  }
+
+  if(data.winner){
+    winner = data.winner === onlineSide ? "player" : "enemy";
+    state = "end";
+    endAt = time;
+    message = winner === "player" ? "You won the PvP match!" : "You lost the PvP match.";
+    waitingForOpponentMove = false;
+    return;
+  }
+
+  if(data.turn){
+    localTurn = data.turn === onlineSide;
+    waitingForOpponentMove = !localTurn;
+    if(state !== "end") state = "main";
+    message = localTurn ? "Your turn. Choose a move." : "Opponent's turn...";
+  }
+}
+
+function sendPvpAttack(attackIndex){
+  if(!pvpMode || !socket || !onlineRoomId || !localTurn || waitingForOpponentMove) return false;
+  const atk = player.attacks[attackIndex];
+  waitingForOpponentMove = true;
+  localTurn = false;
+  message = "Move sent. Waiting for opponent...";
+  socket.emit("player_action", {
+    roomId: onlineRoomId,
+    wallet: walletAddress,
+    type: "attack",
+    attackIndex: attackIndex,
+    attack: atk
+  });
+  beep(520,.06);
+  return true;
+}
+
+// paliers de pari (winner takes all : victoire = mise x2)
+const arenaTiers = [
+  {name:"BRONZE", stake:25000,  mult:0.85, diff:"EASY",   col:["#c87a3a","#9a5a28"]},
+  {name:"SILVER", stake:50000,  mult:1.15, diff:"HARD",   col:["#aeb8c8","#7c8799"]},
+  {name:"GOLD",   stake:100000, mult:1.55, diff:"BRUTAL", col:["#f0b429","#c08416"]}
+];
+let arenaDifficulty = 1;   // multiplie PV/puissance des ennemis selon le palier
+
+/* ============================================================
+   FIGHTER DATA
+   ============================================================ */
+const player = {
+  name:"PIKACHU", type:"elec", level:12, maxHp:120, hp:120, displayHp:120,
+  attacks:[
+    {name:"SPARK",        power:22, type:"elec"},
+    {name:"TACKLE",       power:16, type:"normal"},
+    {name:"QUICK ATTACK", power:18, type:"normal"},
+    {name:"THUNDERBOLT",  power:32, type:"elec"}
+  ]
+};
+const enemy = {
+  name:"CHARMANDER", type:"fire", level:11, maxHp:110, hp:110, displayHp:110,
+  attacks:[
+    {name:"SCRATCH", power:16, type:"normal"},
+    {name:"EMBER",   power:24, type:"fire"},
+    {name:"BITE",    power:20, type:"normal"},
+    {name:"FLAME",   power:30, type:"fire"}
+  ]
+};
+
+/* ============================================================
+   GAME STATE
+   ============================================================ */
+let state = "main";
+let cursor = 0;
+let message = "What will you do?";
+let winner = null;
+let time = 0;
+let shake = 0;
+const popups = [];
+const lunge = { who:null, t:0, dur:1 };
+const hitFlash = { who:null, t:0 };
+const faintAnim = { who:null, t:0, dur:700 };   // K.O. : le sprite s'effondre
+let endAt = 0;                                   // chrono de l'écran de fin
+let rematchState = null;                         // null | "asking" | "declined"
+let rematchAt = 0;
+let winStreak = 0;                               // série de victoires (équité du rematch)
+
+let playerTeam = [];
+let enemyTeam = [];
+let playerIndex = 0;
+let enemyIndex = 0;
+
+function effectiveness(atk, def){
+  const strong = {water:"fire", fire:"grass", grass:"water", elec:"water"};
+  const weak   = {fire:"water", water:"grass", grass:"fire", elec:"grass"};
+  if(strong[atk] === def) return 2;
+  if(weak[atk]   === def) return 0.5;
+  return 1;
+}
+const typeColor = { elec:"#f2c200", fire:"#f0792f", water:"#4aa3f0", grass:"#5bbf52", normal:"#9b9b8a", ghost:"#7350a6", psy:"#d957a6" };
+
+/* ============================================================
+   DRAW HELPERS
+   ============================================================ */
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);
+  ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+}
+function text(str,x,y,size=8,color="#283044",align="left"){
+  ctx.fillStyle = color;
+  ctx.font = size + 'px "Press Start 2P", monospace';
+  ctx.textAlign = align; ctx.textBaseline = "alphabetic";
+  ctx.fillText(str,x,y); ctx.textAlign = "left";
+}
+function drawBox(x,y,w,h){
+  ctx.fillStyle = "rgba(0,0,0,.18)"; roundRect(x+2,y+3,w,h,7); ctx.fill();
+  ctx.fillStyle = "#283044";        roundRect(x,y,w,h,7);     ctx.fill();
+  ctx.fillStyle = "#f7f8ef";        roundRect(x+3,y+3,w-6,h-6,5); ctx.fill();
+  ctx.strokeStyle = "#9aa8c8"; ctx.lineWidth = 1; roundRect(x+5,y+5,w-10,h-10,4); ctx.stroke();
+}
+function wrap(str, max){
+  const words = str.split(" "); const lines = []; let line = "";
+  for(const w of words){
+    if((line+" "+w).trim().length > max){ lines.push(line.trim()); line = w; }
+    else line += " " + w;
+  }
+  if(line.trim()) lines.push(line.trim());
+  return lines;
+}
+// curseur fléché orange (même style partout)
+function cursorTri(x,y){
+  ctx.fillStyle = "#c8851e";
+  ctx.beginPath(); ctx.moveTo(x,y-3); ctx.lineTo(x+5,y); ctx.lineTo(x,y+3); ctx.closePath(); ctx.fill();
+}
+
+/* ============================================================
+   SHARED SCENERY (même palette que le combat)
+   ============================================================ */
+function cloud(x,y,r){
+  ctx.beginPath();
+  ctx.arc(x,y,r,0,Math.PI*2);
+  ctx.arc(x+r,y+4,r*0.8,0,Math.PI*2);
+  ctx.arc(x-r,y+4,r*0.8,0,Math.PI*2);
+  ctx.fill();
+}
+function platform(x,y,rx=30){
+  ctx.fillStyle = "#6bb35f";
+  ctx.beginPath(); ctx.ellipse(x,y,rx,rx*0.3,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = "rgba(0,0,0,.08)";
+  ctx.beginPath(); ctx.ellipse(x,y+2,rx,rx*0.3,0,0,Math.PI*2); ctx.fill();
+}
+// fond du menu, même esprit que la scène de combat
+function drawMenuScene(){
+  const sky = ctx.createLinearGradient(0,0,0,200);
+  sky.addColorStop(0,"#bdeaff"); sky.addColorStop(1,"#e9f7c5");
+  ctx.fillStyle = sky; ctx.fillRect(0,0,W,200);
+  ctx.fillStyle = "#a9d98f";
+  ctx.beginPath(); ctx.ellipse(160,178,240,72,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = "#7ec46f"; ctx.fillRect(0,152,W,136);
+  ctx.fillStyle = "rgba(255,255,255,.75)";
+  cloud(70,40,15); cloud(252,30,20); cloud(168,22,11);
+}
+
+/* ============================================================
+   CREATURES (style vectoriel du combat)
+   ============================================================ */
+function lungeOffset(who){
+  if(lunge.who !== who) return {x:0,y:0};
+  const k = Math.sin((lunge.t/lunge.dur) * Math.PI) * (lunge.mag===undefined?1:lunge.mag);
+  const dir = who === "player" ? {x:1,y:-1} : {x:-1,y:1};
+  return { x:dir.x*22*k, y:dir.y*16*k };
+}
+function isFlashing(who){ return hitFlash.who === who && Math.floor(hitFlash.t*14)%2===0; }
+function eye(x,y){
+  ctx.fillStyle = "#1a1a1a"; ctx.beginPath(); ctx.ellipse(x,y,3.2,4,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = "#fff";    ctx.beginPath(); ctx.arc(x-1,y-1.4,1.3,0,Math.PI*2); ctx.fill();
+}
+function drawPikachu(cx, cy){
+  if(isFlashing("player")) return;
+  const off = lungeOffset("player");
+  const bob = Math.round(Math.sin(time/420)*2);
+  ctx.save(); ctx.translate(Math.round(cx+off.x), Math.round(cy+off.y+bob)); pikaBody(); ctx.restore();
+}
+function drawCharmander(cx, cy){
+  if(isFlashing("enemy")) return;
+  const off = lungeOffset("enemy");
+  const bob = Math.round(Math.sin(time/380 + 1)*2);
+  ctx.save(); ctx.translate(Math.round(cx+off.x), Math.round(cy+off.y+bob)); charBody(); ctx.restore();
+}
+// Bulbasaur (sprite pixel)
+function drawBulbasaur(cx, cy){
+  const bob = Math.round(Math.sin(time/400 + 2)*2);
+  ctx.save(); ctx.translate(Math.round(cx), Math.round(cy+bob)); bulbaBody(); ctx.restore();
+}
+
+/* ============================================================
+   BATTLE SPRITES — le sprite suit la carte qui combat
+   (corps "purs", dessinés à l'origine, sans bob/flash)
+   ============================================================ */
+/* --- moteur de sprites pixel : dessine une grille à l'origine --- */
+const SPR_CELL = 3;
+function drawSprite(grid, pal, cell, ax, ay){
+  cell = cell || SPR_CELL;
+  const cols = grid[0].length;
+  if(ax === undefined) ax = -((cols*cell)>>1);  // centré horizontalement
+  if(ay === undefined) ay = -35;                 // pieds ~ +28 (empreinte combat)
+  for(let r=0;r<grid.length;r++){
+    const row = grid[r];
+    for(let c=0;c<cols;c++){
+      const col = pal[row[c]];
+      if(!col) continue;
+      ctx.fillStyle = col;
+      ctx.fillRect(ax + c*cell, ay + r*cell, cell, cell);
+    }
+  }
+}
+const SPR_PIKA = [
+"...OO..........OO...","...OBO........OBO...","...OBO........OBO...","...OBO........OBO...",
+"...OYO........OYO...","....OYO......OYO....","....OYOOOOOOOYO.....","...OYYYYYYYYYYYO....",
+"..OYYYYYYYYYYYYYO...","..OYYEEYYYYYYEEYO...","..OYYEWYYYYYYEWYO...","..OYRRYYYYYYYRRYO.LL",
+"..OYRRYYYOOYYRRYOLL.","..OYYYYYOWWOYYYYLL..","...OYYYYYOOYYYYYLLO.","...OYYYYYYYYYYYYYO..",
+"..OYYYYYYYYYYYYYYO..","..OYYYYYYYYYYYYYYO..","..OYYYYYSSSSYYYYYO..","..OYYYYYYYYYYYYYYO..",
+"...OYYYO....OYYYO...","...OOOO......OOOO...","....................","...................."
+];
+const PAL_PIKA = {O:"#20180c",Y:"#f6cb2f",S:"#d6a01c",R:"#e8403a",E:"#1b1b1b",W:"#ffffff",B:"#20180c",L:"#ffdd40"};
+const SPR_CHAR = [
+".............O......","............OrO.....","...........OryrO....","...........OryrO....",
+"....OOOO....OryO....","...OFFFFOO..OrO.....","..OFFFFFFO.OFO......","..OFFFFFFFOFFO......",
+".OFFEWFFEWFFFO......",".OFFEEFFEEFFFFO.....",".OFFFFFFFFFFFFO.....",".OFFFFOOOFFFFSO.....",
+"OFFFFFFFFFFFFSO.....","OFFBBBBBBBBFFSO.....","OFFBBBBBBBBBFSO.....","OFFFBBBBBBBBFSO.....",
+"OSFFBBBBBBBFFSO.....",".OSFFFBBBBFFSO......",".OSFFFFFFFFFSO......","..OSFFFOOFFFSO......",
+"..OFFFO..OFFFO......","..OOOO....OOOO......","....................","...................."
+];
+const PAL_CHAR = {O:"#3c1e0c",F:"#f0792f",S:"#d05a1c",B:"#ffe0a8",E:"#1b1b1b",W:"#ffffff",r:"#ff7b1a",y:"#ffd23f"};
+const SPR_BULBA = [
+".......bOOOb........","....ObBBBBBBBO......","...OBBbBBBbBBBO.....","...OBBBBBBBBBBO.....",
+"....OBBBBBBBBO......","....OOGGGGGGOO......","...OGGGGGGGGGGO.....","..OGGGGGGGGGGGGO....",
+"..OGGRREGGEERRGGO...","..OGGREEGGEERGGO....","..OGGGGGGGGGGGGO....","..OGGGGOOOOGGGGO....",
+"..OGGGGGGGGGGGGGO...",".OGGGGGGGGGGGGGGGO..",".OGGGGGSSSSGGGGGGO..",".OGGGGGGGGGGGGGGGO..",
+".OGGGGGGGGGGGGGGGO..",".OGGGGGGGGGGGGGGO...","..OGGGOGGGGOGGGO....","..OGGGOGGGGOGGGO....",
+"...OOO.OOOO.OOO.....","....................","....................","...................."
+];
+const PAL_BULBA = {O:"#1e3721",G:"#79c97d",S:"#5fae66",B:"#3f9b6e",b:"#2f7d57",E:"#1b1b1b",W:"#ffffff",R:"#c0392b"};
+const SPR_GENGAR = [
+"..O..O....O..O......",".OPO.OPO.OPO.OPO....",".OPPOOPPPOPPOOPO....","OPPPPPPPPPPPPPPO....",
+"OPPPPPPPPPPPPPPPO...","OPPPPPPPPPPPPPPPO...","OPPRRWPPPPPPRRWPO..O","OPPRRWPPPPPPRRWPOOPO",
+"OPPPPPPPPPPPPPPPOPO.","OPPPPPPPPPPPPPPPPPO.","OPPWWWWWWWWWWWWPPO..","OPPWOWOWOWOWOWOWPO..",
+"OPPWWWWWWWWWWWWPPO..","OPPPPPPPPPPPPPPPPO..",".OPPPPPPPPPPPPPPO...",".OPPPPPPPPPPPPPPO...",
+"..OPPPPPPPPPPPPO....","..OPPPOOOOOOPPPO....","..OPPPO....OPPPO....","..OPPO......OPPO....",
+"..OOO........OOO....","....................","....................","...................."
+];
+const PAL_GENGAR = {O:"#1c1430",P:"#7b5fb0",S:"#5e4690",R:"#ff3b3b",W:"#ffffff",E:"#1b1b1b"};
+const SPR_MEWTWO = [
+".......OOO..........","......OPPPO.........",".....OPPPPPO........",".....OPPPPPO.....OO.",
+"....OPPPPPPPO...OPPO","....OPEWPEWPO..OPPO.","....OPEEPEEPO.OPPO..","....OPPPPPPPO.OPO...",
+"....OPPPnPPPOOPPO...",".....OPPPPPPPPPO....","......OPPPPPPPO..S..",".......OPPPPPO..SS..",
+".......OPPPPO..SSO..","......OPPPPPPO.SSO..",".....OPPPPPPPPOSSO..",".....OPPPPPPPPOSO...",
+".....OPPPPPPPPSO....","......OPPPPPPO......",".......OPPPPO.......","......OPPOOPPO......",
+"......OPPO.OPPO.....",".....OOOO..OOOO.....","....................","...................."
+];
+const PAL_MEWTWO = {O:"#3a2a52",P:"#cdb6ee",S:"#a87ae0",n:"#a87ae0",E:"#5a3d8c",W:"#ffffff"};
+const SPR_CHARIZARD = [
+"...O.......O........","..OHO.....OHO.......","..OHO.....OHO....yy.","...OFFFFFFFO....yry.",
+"...OFFFFFFFO...yry..","wwwOFFEWFFEWFO.yry..","wwwwFFEEFFEEFOyry...","wwwwOFFFFFFFFOry....",
+"wwwwOFFFOOOFFFO.....","wwwwFFFFFFFFFFOwwww.",".wwOFFBBBBBBFFOwwwww","..OFFBBBBBBBBFOwwwww",
+"..OFFBBBBBBBBFFOwww.",".OFFFBBBBBBBBFFO.w..","..OFFFBBBBBBFFFO....","..OFFFFFFFFFFFFO....",
+"...OFFFFFFFFFFO.....","...OFFFOOOFFFO......","...OFFO...OFFO......","..OFFO.....OFFO.....",
+"..OOO.......OOO.....","....................","....................","...................."
+];
+const PAL_CHARIZARD = {O:"#3c1e0c",F:"#f0792f",S:"#d05a1c",B:"#ffe0a8",E:"#1b1b1b",W:"#ffffff",H:"#e9d6b0",w:"#2f8a86",r:"#ff7b1a",y:"#ffd23f"};
+const SPR_BLOB = [
+"....OOO....OOO......","...OCCCO..OCCCO.....","...OCCCO..OCCCO.....","....OCCOOOOCCO......",
+"...OCCCCCCCCCCO.....","..OCCCCCCCCCCCCO....","..OCCEWCCCCWECO.....","..OCCEECCCCEECO.....",
+"..OCCCCCCCCCCCCO....","..OCCCCCOOCCCCCO....",".OCCCCCCCCCCCCCCO...",".OCCCCCCCCCCCCCCO...",
+".OCCCCCSSSSCCCCCO...",".OCCCCCCCCCCCCCCO...",".OCCCCCCCCCCCCCCO...","..OCCCCCCCCCCCCO....",
+"..OCCCOCCCCOCCCO....","...OOO.OOOO.OOO.....","....................","....................",
+"....................","....................","....................","...................."
+];
+function pikaBody(){ drawSprite(SPR_PIKA, PAL_PIKA); }
+function charBody(){ drawSprite(SPR_CHAR, PAL_CHAR); }
+function bulbaBody(){ drawSprite(SPR_BULBA, PAL_BULBA); }
+// palette par type (corps, ombre) — partagée combat + portraits
+const TYPE_COLORS = {
+  elec:["#f6cb2f","#d6a01c"], fire:["#f0792f","#d05a1c"],
+  water:["#5aa9f0","#3f8ad0"], grass:["#79c97d","#5fae66"],
+  psy:["#c79bff","#a87ae0"],  ghost:["#8a72c8","#6f59a8"],
+  normal:["#cbb78c","#b09b72"]
+};
+// créature générique : même sprite recoloré selon le type
+function typedBody(type){
+  const t = TYPE_COLORS[type] || TYPE_COLORS.normal;
+  drawSprite(SPR_BLOB, {O:"#282114", C:t[0], S:t[1], E:"#1b1b1b", W:"#ffffff"});
+}
+// choisit le bon sprite pour le combattant courant, avec lunge + flash + flottement
+function drawBattler(mon, cx, cy, who){
+  if(isFlashing(who)) return;
+  let dy = 0, alpha = 1;
+  if(faintAnim.who === who){
+    const p = Math.min(1, faintAnim.t / faintAnim.dur);
+    if(p >= 1) return;                 // tombé : invisible
+    dy = p * 50; alpha = 1 - p;         // s'effondre vers le bas en s'estompant
+  }
+  const off = lungeOffset(who);
+  const bob = Math.round(Math.sin(time/400 + (who==="enemy"?1:0))*2);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(Math.round(cx+off.x), Math.round(cy+off.y+bob+dy));
+  const [grid, pal] = spriteForCard(mon);
+  drawSprite(grid, pal);
+  ctx.restore();
+}
+
+
+// choisit le sprite + palette d'une carte (combat & portraits)
+function spriteForCard(card){
+  const n = String(card && card.name || "").toUpperCase();
+  if(n==="PIKACHU")    return [SPR_PIKA,  PAL_PIKA];
+  if(n==="CHARMANDER") return [SPR_CHAR,  PAL_CHAR];
+  if(n==="BULBASAUR")  return [SPR_BULBA, PAL_BULBA];
+  if(n==="CHARIZARD")  return [SPR_CHARIZARD, PAL_CHARIZARD];
+  if(n==="MEWTWO")     return [SPR_MEWTWO,    PAL_MEWTWO];
+  if(n==="GENGAR")     return [SPR_GENGAR,    PAL_GENGAR];
+  const t = TYPE_COLORS[card && card.type] || TYPE_COLORS.normal;
+  return [SPR_BLOB, {O:"#282114", C:t[0], S:t[1], E:"#1b1b1b", W:"#ffffff"}];
+}
+// portrait pixel recadré sur le visage, dans un cadre
+function drawCardPortrait(card, x, y, scale=1){
+  const side = Math.round(40*scale);              // taille du cadre
+  const cell = scale >= 0.9 ? 2 : 2;              // pixel net (pas de mise à l'échelle floue)
+  const bob  = Math.round(Math.sin(time/360 + (card.power||0)) * 1.4);
+  // fond du cadre
+  ctx.fillStyle = "#dff6ff";
+  roundRect(x-side/2, y-side/2, side, side, 5); ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,.5)";
+  ctx.beginPath(); ctx.arc(x-side/4, y-side/4, side/4, 0, Math.PI*2); ctx.fill();
+  // sprite recadré (clip sur le cadre)
+  ctx.save();
+  roundRect(x-side/2, y-side/2, side, side, 5); ctx.clip();
+  ctx.translate(Math.round(x), Math.round(y+bob));
+  const [grid,pal] = spriteForCard(card);
+  drawSprite(grid, pal, cell, -((grid[0].length*cell)>>1), -10*cell);
+  ctx.restore();
+}
+function drawCollectionCard(card, x, y, w, h, selected=false){
+  const rc = rarityColors[card.rarity] || "#8fa3ad";
+  ctx.fillStyle = selected ? "#fff7d9" : "#f7f8ef";
+  roundRect(x,y,w,h,6); ctx.fill();
+  ctx.lineWidth = selected ? 3 : 2;
+  ctx.strokeStyle = rc;
+  roundRect(x+1,y+1,w-2,h-2,6); ctx.stroke();
+  // portrait (proportionnel à la hauteur de la carte)
+  const portH = Math.round(h * 0.50);
+  ctx.fillStyle = "#1d2435";
+  roundRect(x+5, y+4, w-10, portH, 5); ctx.fill();
+  drawCardPortrait(card, x+w/2, y+4 + portH/2, Math.max(0.5, (portH-6)/40));
+  // bandeau rareté
+  ctx.fillStyle = rc;
+  ctx.fillRect(x+5, y+4+portH+2, w-10, 3);
+  // nom — DANS la carte
+  const big = w >= 60;
+  text(card.name.slice(0,10), x+w/2, y+4+portH + (big?15:12), big?6:5, "#283044", "center");
+  // stats en bas (dans la carte)
+  text("Lv"+(card.level||1), x+6, y+h-5, 5, "#5a607a");
+  text("P"+card.power, x+w-6, y+h-5, 5, "#c8851e", "right");
+  // badge équipé
+  if(isEquipped(card)){
+    ctx.fillStyle = "#69c779";
+    roundRect(x+w-17, y+5, 13, 10, 3); ctx.fill();
+    text("E", x+w-11, y+13, 6, "#fff", "center");
+  }
+}
+function drawCardDetail(card, x, y, w, h){
+  drawBox(x,y,w,h);
+  if(!card){
+    text("NO CARD", x+w/2, y+48, 8, "#5a607a", "center");
+    return;
+  }
+  const rc = rarityColors[card.rarity] || "#888";
+  const target = getTargetCard();
+  text(card.name, x+12, y+20, card.name.length>9?6:8, "#283044");
+  text(card.rarity, x+12, y+36, 7, rc);
+  drawCardPortrait(card, x+w/2, y+63, 0.95);
+  text("LVL", x+12, y+104, 7, "#5a607a");
+  text(String(card.level||1), x+44, y+104, 7, "#283044");
+  text("PWR", x+12, y+120, 7, "#5a607a");
+  text(String(card.power), x+44, y+120, 7, "#c8851e");
+  if(dismantleMode && target){
+    if(card.id === target.id) text("TARGET", x+w/2, y+130, 6, "#ff6b6b", "center");
+    else text(selectedMaterials.includes(card.id) ? "SELECTED" : "GAIN +"+dismantleValue(card), x+w/2, y+130, 6, selectedMaterials.includes(card.id) ? "#ff6b6b" : "#69c779", "center");
+  } else {
+    text("SELECT TARGET", x+w/2, y+130, 6, "#5a607a", "center");
+  }
+}
+function drawPageBtn(x, y, dir, enabled){
+  ctx.fillStyle = enabled ? "#548cff" : "#c2c8d6";
+  roundRect(x, y, 14, 22, 4); ctx.fill();
+  ctx.strokeStyle = "#283044"; ctx.lineWidth = 1; roundRect(x, y, 14, 22, 4); ctx.stroke();
+  ctx.fillStyle = "#fff";
+  ctx.beginPath();
+  if(dir === "up"){ ctx.moveTo(x+7,y+6); ctx.lineTo(x+3,y+15); ctx.lineTo(x+11,y+15); }
+  else { ctx.moveTo(x+7,y+16); ctx.lineTo(x+3,y+7); ctx.lineTo(x+11,y+7); }
+  ctx.closePath(); ctx.fill();
+}
+
+
+function drawMiniButton(x,y,w,h,label,active=true){
+  ctx.fillStyle = active ? "#ff6b6b" : "#9aa8c8";
+  roundRect(x,y,w,h,6); ctx.fill();
+  ctx.fillStyle = "rgba(0,0,0,.18)";
+  ctx.fillRect(x+2,y+h-4,w-4,3);
+  text(label, x+w/2, y+14, 6, "#fff", "center");
+}
+function pointIn(px,py,x,y,w,h){
+  return px>=x && px<=x+w && py>=y && py<=y+h;
+}
+function canvasPoint(e){
+  const r = canvas.getBoundingClientRect();
+  return {
+    x:(e.clientX-r.left) * (canvas.width/r.width),
+    y:(e.clientY-r.top) * (canvas.height/r.height)
+  };
+}
+
+/* ============================================================
+   HUB / PACKS / TEAM  (DA harmonisée)
+   ============================================================ */
+function drawWelcome(){
+  drawMenuScene();
+  // logo
+  text("POKECARDS", 161, 86, 16, "#16402a", "center");
+  text("POKECARDS", 160, 85, 16, "#17313d", "center");
+  text("", 160, 101, 7, "#315667", "center");
+  // invite
+  text("CHOOSE YOUR USERNAME", 160, 146, 7, "#41506a", "center");
+  // champ nom
+  drawBox(64, 158, 192, 32);
+  const shown = nameSet ? playerName : "TAP TO TYPE";
+  text(shown, 160, 179, nameSet ? 9 : 7, nameSet ? "#283044" : "#9aa8c8", "center");
+  // bouton
+  endBtn(108, 206, 104, 30, nameSet ? "PLAY" : "TYPE NAME", nameSet ? "#2e9e4f" : "#3a6ea5");
+}
+function drawTopHud(){
+  drawBox(8,8,105,26);
+  const nm = playerName.length > 8 ? 6 : 8;
+  text(playerName, 18, 25, nm);
+  ctx.fillStyle = "#9aa8c8";
+  ctx.fillRect(99, 12, 6, 2); ctx.fillRect(100, 14, 5, 2); ctx.fillRect(101, 16, 3, 2);
+
+  drawBox(118,8,116,26);
+  ctx.fillStyle = "#f2c200"; ctx.beginPath(); ctx.arc(131,21,6,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = "#b8860b"; ctx.beginPath(); ctx.arc(131,21,6,0,Math.PI*2); ctx.stroke();
+  text("C", 128, 24, 7, "#7a5a00");
+  text(walletConnected ? coins.toLocaleString() : "CONNECT", 146, 24, walletConnected ? (coins>=100000?6:7) : 5, walletConnected ? "#283044" : "#8b5cf6");
+
+  drawBox(238,8,74,26);
+  const connected = walletConnected && walletAddress;
+  ctx.fillStyle = connected ? "#2e9e4f" : "#8b5cf6";
+  roundRect(244, 13, 62, 16, 5); ctx.fill();
+  text(connected ? shortWallet() : "PHANTOM", 275, 25, connected ? 5 : 5, "#fff", "center");
+}
+function drawTitle(sub){
+  text("POKECARDS", 161, 60, 13, "#16402a", "center");
+  text("POKECARDS", 160, 59, 13, "#17313d", "center");
+  if(sub) text(sub, 160, 72, 6, "#315667", "center");
+}
+function vMenu(items, x, y, rh, sel){
+  items.forEach((it,i)=>{
+    const iy = y + i*rh; const s = sel===i;
+    if(s) cursorTri(x-12, iy-3);
+    text(it, x, iy, 8, s ? "#1d2435" : "#5a607a");
+  });
+}
+function drawHub(){
+  drawMenuScene();
+  drawTitle("");
+  drawTopHud();
+  platform(78,160,30); platform(160,160,30); platform(244,160,30);
+  drawPikachu(78,152); drawCharmander(160,150); drawBulbasaur(244,156);
+
+  const py = 182;
+  drawBox(6, py, 196, 98);
+  const help = hubCursor===0 ? "Connect Phantom and battle with $CARDS!"
+            : hubCursor===1 ? "Open packs using your wallet $CARDS."
+            : "Equip 3 cards and power them up.";
+  wrap(help, 22).forEach((l,i)=> text(l, 18, py+26 + i*14, 8));
+
+  drawBox(208, py, 106, 98);
+  const labels = ["ARENA","PACKS","TEAM"];
+  labels.forEach((label,i)=>{
+    const by = py + 12 + i*27;
+    const active = hubCursor === i;
+    ctx.fillStyle = active ? (i===0 ? "#f3a400" : i===1 ? "#548cff" : "#69c779") : "#f7f8ef";
+    roundRect(220, by, 82, 21, 6); ctx.fill();
+    ctx.strokeStyle = "#283044"; ctx.lineWidth = 1; roundRect(220, by, 82, 21, 6); ctx.stroke();
+    text(label, 261, by+14, 7, active ? "#fff" : "#5a607a", "center");
+  });
+}
+function drawArena(){
+  drawMenuScene();
+  ctx.fillStyle = "#283044"; roundRect(30,46,260,21,6); ctx.fill();
+  ctx.fillStyle = "#39435f"; roundRect(32,48,256,8,5); ctx.fill();
+  text("ARENA - WINNER TAKES ALL", 160, 61, 7, "#fff", "center");
+  drawTopHud();
+
+  arenaTiers.forEach((tier,i)=>{
+    const x = 16 + i*98, w = 92, y = 84, h = 132;
+    const sel = arenaCursor===i, afford = coins >= tier.stake;
+    ctx.fillStyle = "#f7f8ef"; roundRect(x,y,w,h,8); ctx.fill();
+    ctx.lineWidth = sel?3:1.5; ctx.strokeStyle = sel ? "#1d2435" : "#9aa8c8"; roundRect(x,y,w,h,8); ctx.stroke();
+    // bandeau
+    ctx.fillStyle = tier.col[1]; roundRect(x+4,y+4,w-8,26,6); ctx.fill();
+    ctx.fillStyle = tier.col[0]; roundRect(x+6,y+6,w-12,11,4); ctx.fill();
+    text(tier.name, x+w/2, y+22, 8, "#fff", "center");
+    // médaille
+    ctx.fillStyle = tier.col[0]; ctx.beginPath(); ctx.arc(x+w/2, y+58, 15, 0, Math.PI*2); ctx.fill();
+    ctx.lineWidth=3; ctx.strokeStyle = tier.col[1]; ctx.beginPath(); ctx.arc(x+w/2, y+58, 15, 0, Math.PI*2); ctx.stroke();
+    text("C", x+w/2, y+62, 9, "#fff", "center");
+    // mise + gain
+    text("BET", x+w/2, y+84, 6, "#5a607a", "center");
+    text(tier.stake.toLocaleString(), x+w/2, y+97, 7, "#283044", "center");
+    text("WIN x2", x+w/2, y+111, 6, "#2e9e4f", "center");
+    // badge de difficulté
+    const dc = tier.diff==="EASY" ? "#2e9e4f" : tier.diff==="HARD" ? "#e08a1e" : "#d23b3b";
+    ctx.fillStyle = dc; roundRect(x+16, y+117, w-32, 13, 5); ctx.fill();
+    text(tier.diff, x+w/2, y+126, 6, "#fff", "center");
+    if(!afford){
+      ctx.fillStyle = "rgba(40,48,68,.5)"; roundRect(x,y,w,h,8); ctx.fill();
+      text("LOCKED", x+w/2, y+h/2+3, 7, "#fff", "center");
+    }
+  });
+
+  const t = arenaTiers[arenaCursor];
+  text(coins >= t.stake ? "ENTER to bet "+t.stake.toLocaleString() : "Not enough coins for "+t.name,
+       160, 236, 7, coins>=t.stake ? "#2e9e4f" : "#c0392b", "center");
+  text(onlineStatus === "MATCHMAKING" ? "SEARCHING HOLDER..." : (onlineStatus === "MATCH FOUND" ? "PVP MATCH FOUND" : "REAL PVP HOLDER MODE"), 160, 246, 6, walletConnected ? "#2e9e4f" : "#c0392b", "center");
+  text("ESC = back", 160, 264, 7, "#5a607a", "center");
+}
+function drawPacks(){
+  drawMenuScene();
+  // bandeau de titre (style mockup)
+  ctx.fillStyle = "#283044"; roundRect(44,46,232,21,6); ctx.fill();
+  ctx.fillStyle = "#39435f"; roundRect(46,48,228,8,5); ctx.fill();
+  text("CARD PACKS", 160, 61, 9, "#fff", "center");
+  drawTopHud();
+
+  drawBox(12, 76, 296, 72);
+  const packCols = [["#4f8cff","#2f5fcf"],["#a259ff","#6a2fb0"],["#f0b429","#c08416"]];
+  packOptions.forEach((p,i)=>{
+    const x = 26 + i*94, sel = packCursor===i;
+    const rx=x-8, ry=91, rw=82, rh=42, col=packCols[i]||packCols[0];
+    // pochette
+    ctx.fillStyle=col[1]; roundRect(rx,ry,rw,rh,7); ctx.fill();
+    ctx.fillStyle=col[0]; roundRect(rx+3,ry+9,rw-6,rh-12,6); ctx.fill();
+    ctx.fillStyle=col[1]; ctx.fillRect(rx+6,ry+5,rw-12,6);            // scellage
+    ctx.fillStyle="rgba(255,255,255,.22)"; ctx.fillRect(rx+8,ry+13,4,rh-20); // reflet
+    ctx.lineWidth = sel?3:1.5; ctx.strokeStyle = sel?"#fff7d9":"#1d2435";
+    roundRect(rx,ry,rw,rh,7); ctx.stroke();
+    text(p.name.split(" ")[0], rx+rw/2, ry+23, 6, "#fff", "center");
+    // pastille de prix (pièce)
+    ctx.fillStyle="rgba(0,0,0,.28)"; roundRect(rx+13,ry+27,rw-26,12,5); ctx.fill();
+    ctx.fillStyle="#f2c200"; ctx.beginPath(); ctx.arc(rx+22,ry+33,3.4,0,Math.PI*2); ctx.fill();
+    text(p.cost.toLocaleString(), rx+rw/2+5, ry+37, 6, "#fff", "center");
+  });
+
+  const p = packOptions[packCursor];
+
+  if(latestPackPulls.length){
+    text("PACK OPENED!", 160, 164, 8, "#c8851e", "center");
+    const totalW = latestPackPulls.length * 78 + (latestPackPulls.length-1)*8;
+    let x = 160 - totalW/2;
+    latestPackPulls.forEach((c,i)=>{
+      drawCollectionCard(c, x + i*86, 174, 78, 86, false);
+    });
+    drawMiniButton(34, 264, 112, 18, "OPEN AGAIN", coins >= p.cost);
+    drawMiniButton(174, 264, 86, 18, "BACK", true);
+  } else {
+    drawBox(18, 158, 284, 82);
+    text(p.cards+" RANDOM CARDS", 160, 180, 8, "#283044", "center");
+    text("COMMON "+p.odds.COMMON+"%   RARE "+p.odds.RARE+"%", 160, 202, 6, "#5a607a", "center");
+    text("EPIC "+p.odds.EPIC+"%   LEGEND "+p.odds.LEGENDARY+"%", 160, 220, 6, "#5a607a", "center");
+    drawMiniButton(42, 252, 120, 22, "BUY PACK", coins >= p.cost);
+    drawMiniButton(184, 252, 86, 22, "BACK", true);
+  }
+}function drawTeam(){
+  drawMenuScene();
+  text("COLLECTION", 160, 60, 13, "#17313d", "center");
+  drawTopHud();
+  cleanEquipped();
+
+  const eq = getEquippedCards();
+  drawBox(14, 72, 292, 34);
+  text("EQUIPPED", 28, 92, 7, "#5a607a");
+  for(let i=0;i<3;i++){
+    const x = 112 + i*61;
+    ctx.fillStyle = eq[i] ? (rarityColors[eq[i].rarity] || "#8fa3ad") : "#9aa8c8";
+    roundRect(x, 80, 52, 18, 5); ctx.fill();
+    if(eq[i]){
+      const nm = eq[i].name;
+      text(nm, x+26, 91, nm.length > 8 ? 4 : 5, "#fff", "center");
+    } else {
+      text("EMPTY", x+26, 91, 5, "#fff", "center");
+    }
+  }
+
+  const sorted = getSortedCards();
+  if(sorted.length === 0){
+    drawBox(18, 88, 284, 150);
+    text("NO CARDS YET", 160, 142, 9, "#5a607a", "center");
+    text("OPEN PACKS FIRST", 160, 164, 7, "#9aa8c8", "center");
+    drawBox(18, 248, 284, 30);
+    text("ESC back", 160, 267, 7, "#5a607a", "center");
+    return;
+  }
+
+  collectionCursor = Math.max(0, Math.min(collectionCursor, sorted.length-1));
+  const pageSize = 6;
+  const page = Math.floor(collectionCursor / pageSize);
+  const startIndex = page * pageSize;
+  const visible = sorted.slice(startIndex, startIndex + pageSize);
+
+  // card grid left
+  drawBox(10, 112, 190, 132);
+  visible.forEach((c,i)=>{
+    const gx = 22 + (i%3)*56;
+    const gy = 124 + Math.floor(i/3)*62;
+    drawCollectionCard(c, gx, gy, 48, 54, startIndex+i === collectionCursor || selectedMaterials.includes(c.id));
+  });
+
+  // detail panel right
+  drawCardDetail(sorted[collectionCursor], 206, 112, 104, 132);
+
+  // flèches de page (si plus de 6 cartes)
+  const pages = Math.ceil(sorted.length / pageSize);
+  if(pages > 1){
+    drawPageBtn(184, 116, "up", page > 0);
+    drawPageBtn(184, 196, "down", page < pages-1);
+  }
+
+  const selected = sorted[collectionCursor];
+  const target = getTargetCard();
+  drawBox(10, 250, 300, 30);
+  if(dismantleMode && target){
+    drawMiniButton(18, 256, 92, 18, "DISMANTLE", selectedMaterials.length > 0);
+    drawMiniButton(118, 256, 72, 18, "CLEAR", true);
+    drawMiniButton(218, 256, 76, 18, "BACK", true);
+    text("Target: "+target.name.slice(0,8)+"  +"+selectedMaterials.length+" cards", 160, 246, 6, "#ff6b6b", "center");
+  } else {
+    drawMiniButton(18, 256, 70, 18, isEquipped(selected) ? "UNEQUIP" : "EQUIP", selected && (isEquipped(selected) || equippedIds.length < 3));
+    drawMiniButton(96, 256, 94, 18, "DISMANTLE", selected && ownedCards.length > 1);
+    drawMiniButton(218, 256, 76, 18, "BACK", true);
+    text("Equip 3 cards for arena", 160, 246, 6, "#5a607a", "center");
+  }
+  text((collectionCursor+1)+"/"+sorted.length, 294, 242, 6, "#9aa8c8", "right");
+}
+/* ============================================================
+   BATTLE SCENERY + HUD
+   ============================================================ */
+function drawScene(){
+  const sky = ctx.createLinearGradient(0,0,0,168);
+  sky.addColorStop(0,"#bdeaff"); sky.addColorStop(1,"#e9f7c5");
+  ctx.fillStyle = sky; ctx.fillRect(0,0,W,168);
+  ctx.fillStyle = "#a9d98f"; ctx.beginPath(); ctx.ellipse(160,150,220,60,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = "#7ec46f"; ctx.fillRect(0,150,W,18);
+  ctx.fillStyle = "rgba(255,255,255,.75)"; cloud(60,28,18); cloud(250,46,22); cloud(150,20,14);
+  ctx.fillStyle = "#6bb35f";
+  ctx.beginPath(); ctx.ellipse(240,118,52,13,0,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(78,158,58,14,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = "rgba(0,0,0,.08)";
+  ctx.beginPath(); ctx.ellipse(240,120,52,13,0,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(78,160,58,14,0,0,Math.PI*2); ctx.fill();
+}
+// barre de vie — corrigée pour que les PV ne chevauchent plus la barre
+function statBox(x,y,w,h,mon){
+  drawBox(x,y,w,h);
+  const ns = mon.name.length > 9 ? 7 : 8;
+  text(mon.name, x+10, y+16, ns);
+  text("Lv"+mon.level, x+w-8, y+16, 7, "#283044", "right");
+  text("HP", x+10, y+30, 7, "#c8851e");
+  const bx = x+30, by = y+24, bw = w-44, bh = 6;
+  ctx.fillStyle = "#283044"; roundRect(bx-2,by-2,bw+4,bh+4,3); ctx.fill();
+  ctx.fillStyle = "#56391a"; ctx.fillRect(bx,by,bw,bh);
+  const ratio = Math.max(0, mon.displayHp/mon.maxHp);
+  ctx.fillStyle = ratio>0.5 ? "#3ad44f" : ratio>0.2 ? "#ffcb2e" : "#ff4d4d";
+  ctx.fillRect(bx,by,bw*ratio,bh);
+  if(mon === player){
+    text(Math.round(mon.displayHp) + "/" + mon.maxHp, x+w-8, y+40, 7, "#283044", "right");
+  }
+}
+function gridMenu(items, x, y, cols=2, cw=92, rh=15){
+  items.forEach((it,i)=>{
+    const c = i%cols, r = Math.floor(i/cols);
+    const ix = x + c*cw, iy = y + r*rh;
+    const sel = cursor===i;
+    if(sel) cursorTri(ix-8, iy-3);
+    text(it, ix, iy, 8, sel ? "#1d2435" : "#5a607a");
+  });
+}
+function drawHud(){
+  statBox(10, 16, 130, 40, enemy);
+  statBox(182, 92, 128, 46, player);
+  const py = 178; drawBox(6, py, 196, 104);
+  if(state === "main"){
+    drawBox(208, py, 106, 104);
+    wrap(message, 22).forEach((l,i)=> text(l, 18, py+24 + i*14, 8));
+    vMenu(["FIGHT","TEAM","RUN"], 236, py+34, 28, cursor);
+  } else if(state === "attack"){
+    if(pvpMode && localTurn && (event.key === "Enter" || event.key === " ")){ sendPvpAttack(cursor); return; }
+    gridMenu(player.attacks.map(a=>a.name), 30, py+26, 2, 92, 30);
+    drawBox(208, py, 106, 104);
+    const atk = player.attacks[cursor];
+    text("TYPE", 224, py+24, 8, "#5a607a");
+    ctx.fillStyle = typeColor[atk.type] || "#999"; roundRect(224, py+32, 80, 18, 4); ctx.fill();
+    text(atk.type.toUpperCase(), 264, py+45, 8, "#fff", "center");
+    text("PWR " + atk.power, 224, py+70, 8, "#5a607a");
+    text("ESC=back", 224, py+92, 7, "#9aa8c8");
+  } else if(state === "swap"){
+    text("SWITCH FIGHTER", 18, py+18, 8, "#5a607a");
+    playerTeam.forEach((f,i)=>{
+      const ry = py + 38 + i*22, sel = cursor===i, dead = f.hp<=0, active = i===playerIndex;
+      if(sel) cursorTri(14, ry-3);
+      text(f.name + (active?" *":""), 24, ry, 7, dead ? "#b07a7a" : (sel ? "#1d2435" : "#5a607a"));
+      const bx=118, bw=66, bh=5, by=ry-6, r=Math.max(0, f.hp/f.maxHp);
+      ctx.fillStyle="#283044"; ctx.fillRect(bx-1,by-1,bw+2,bh+2);
+      ctx.fillStyle="#56391a"; ctx.fillRect(bx,by,bw,bh);
+      ctx.fillStyle = dead ? "#5a3a3a" : (r>0.5?"#3ad44f":r>0.2?"#ffcb2e":"#ff4d4d"); ctx.fillRect(bx,by,bw*r,bh);
+    });
+    drawBox(208, py, 106, 104);
+    text("SWITCH", 224, py+24, 8, "#5a607a");
+    wrap("Costs your turn.  * = active", 13).forEach((l,i)=> text(l, 224, py+44+i*13, 7, "#5a607a"));
+    text("ESC=back", 224, py+92, 7, "#9aa8c8");
+  } else {
+    wrap(message, 26).forEach((l,i)=> text(l, 18, py+28 + i*14, 8));
+  }
+}
+function spawnPopup(value, who, color){
+  const pos = who === "enemy" ? {x:240,y:70} : {x:78,y:110};
+  popups.push({ text:value, x:pos.x, y:pos.y, born:time, color });
+}
+function drawPopups(){
+  for(let i = popups.length-1; i >= 0; i--){
+    const p = popups[i], age = time - p.born;
+    if(age > 900){ popups.splice(i,1); continue; }
+    const t = age/900; ctx.globalAlpha = 1 - t;
+    text(p.text, p.x, p.y - t*26, 10, "#000", "center");
+    text(p.text, p.x-1, p.y-1 - t*26, 10, p.color, "center");
+    ctx.globalAlpha = 1;
+  }
+}
+
+/* ============================================================
+   EFFETS D'ATTAQUE (par type) — additif, n'affecte pas la logique
+   ============================================================ */
+const fx = [];
+let fxFlash = 0;            // flash plein écran (élec/psy)
+let fxFlashColor = "255,255,255";
+function fighterPos(who){ return who==="enemy" ? {x:240,y:88} : {x:78,y:118}; }
+function spawnAttackFx(type, who){
+  const p = fighterPos(who);
+  const R=(a,b)=>a+Math.random()*(b-a);
+  if(type==="elec"){
+    fxFlash=0.45; fxFlashColor="255,244,150";
+    for(let i=0;i<3;i++) fx.push({k:"bolt",x:p.x+R(-12,12),y:p.y,life:240,max:240,color:"#fff04d"});
+    for(let i=0;i<8;i++) fx.push({k:"dot",x:p.x,y:p.y,vx:R(-1.6,1.6),vy:R(-2,0.4),life:420,max:420,color:"#fff04d",size:2});
+  } else if(type==="fire"){
+    for(let i=0;i<16;i++) fx.push({k:"dot",x:p.x+R(-10,10),y:p.y+R(-2,8),vx:R(-0.5,0.5),vy:R(-1.8,-0.6),life:R(360,640),max:640,color:Math.random()<0.5?"#ff7b1a":"#ffd23f",size:R(2,4)});
+  } else if(type==="water"){
+    for(let i=0;i<15;i++) fx.push({k:"dot",x:p.x,y:p.y,vx:R(-2.4,2.4),vy:R(-2.8,-0.6),grav:0.13,life:560,max:560,color:Math.random()<0.5?"#5aa9f0":"#bfe6ff",size:R(2,3)});
+  } else if(type==="grass"){
+    for(let i=0;i<11;i++) fx.push({k:"leaf",x:p.x,y:p.y,vx:R(-1.8,1.8),vy:R(-1.7,-0.2),rot:R(0,6.28),vr:R(-0.25,0.25),grav:0.05,life:700,max:700,color:Math.random()<0.5?"#5bbf52":"#9be88f",size:R(3,5)});
+  } else if(type==="psy" || type==="ghost"){
+    if(type==="psy"){ fxFlash=0.3; fxFlashColor="217,87,166"; }
+    fx.push({k:"ring",x:p.x,y:p.y,life:430,max:430,color:type==="psy"?"#d957a6":"#b48cff"});
+    for(let i=0;i<10;i++) fx.push({k:"dot",x:p.x+R(-6,6),y:p.y+R(-6,6),vx:R(-1,1),vy:R(-1,1),life:460,max:460,color:type==="psy"?"#ffb3e6":"#cdb6ff",size:2});
+  } else {
+    for(let i=0;i<5;i++) fx.push({k:"star",x:p.x+R(-4,4),y:p.y+R(-4,4),life:260,max:260,color:"#fff",size:R(4,7)});
+    for(let i=0;i<8;i++) fx.push({k:"dot",x:p.x,y:p.y,vx:R(-2,2),vy:R(-2,1),grav:0.1,life:380,max:380,color:"#ece2cf",size:2});
+  }
+}
+function updateFx(dt){
+  if(fxFlash>0) fxFlash=Math.max(0,fxFlash-dt/220);
+  for(let i=fx.length-1;i>=0;i--){
+    const p=fx[i]; p.life-=dt;
+    if(p.life<=0){ fx.splice(i,1); continue; }
+    if(p.vx!==undefined){ p.x+=p.vx*dt/16; p.y+=p.vy*dt/16; }
+    if(p.grav) p.vy+=p.grav*dt/16;
+    if(p.vr!==undefined) p.rot+=p.vr*dt/16;
+  }
+}
+// --- style d'animation selon le NOM de l'attaque ---
+function fxColor(type){ return (TYPE_COLORS[type] && TYPE_COLORS[type][0]) || "#ffffff"; }
+function attackStyle(name){
+  const n=String(name||"").toUpperCase();
+  if(/QUICK|VIVE/.test(n)) return "double";
+  if(/BLAST|BURST|EMBER|FLAM|SPARK/.test(n)) return "projectile";
+  if(/POWER|ULTIMATE|THUNDER|TONNERRE|FLAME/.test(n)) return "power";
+  return "slash"; // STRIKE, SCRATCH, GRIFFE, TACKLE...
+}
+function spawnSparks(type, who, n){
+  const p=fighterPos(who), col=fxColor(type);
+  for(let i=0;i<n;i++) fx.push({k:"dot",x:p.x,y:p.y,vx:(Math.random()-0.5)*3,vy:(Math.random()-0.7)*3,grav:0.1,life:300,max:300,color:col,size:2});
+}
+function spawnSlash(who){
+  const p=fighterPos(who);
+  fx.push({k:"slash",x:p.x,y:p.y,life:220,max:220,color:"#ffffff"});
+}
+function spawnProjectile(fromWho, toWho, type, dur){
+  const a=fighterPos(fromWho), b=fighterPos(toWho), f=dur/16;
+  fx.push({k:"proj",x:a.x,y:a.y,vx:(b.x-a.x)/f,vy:(b.y-a.y)/f,life:dur,max:dur,color:fxColor(type),size:6});
+}
+function spawnRings(who, type){
+  const p=fighterPos(who);
+  fx.push({k:"ring",x:p.x,y:p.y,life:430,max:430,color:fxColor(type)});
+  fx.push({k:"ring",x:p.x,y:p.y,life:540,max:540,color:"#ffffff"});
+}
+function drawFx(){
+  for(const p of fx){
+    const t=p.life/p.max;
+    ctx.globalAlpha = p.k==="proj" ? 1 : Math.min(1,t*1.5);
+    if(p.k==="bolt"){
+      ctx.strokeStyle=p.color; ctx.lineWidth=2; ctx.beginPath();
+      let cx=p.x; ctx.moveTo(cx,p.y-42);
+      for(let yy=p.y-42; yy<p.y; yy+=6){ cx+=(Math.random()-0.5)*9; ctx.lineTo(cx,yy); }
+      ctx.lineTo(p.x,p.y); ctx.stroke();
+    } else if(p.k==="ring"){
+      ctx.strokeStyle=p.color; ctx.lineWidth=2;
+      ctx.beginPath(); ctx.arc(p.x,p.y,6+(1-t)*22,0,Math.PI*2); ctx.stroke();
+    } else if(p.k==="leaf"){
+      ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.rot||0);
+      ctx.fillStyle=p.color; ctx.fillRect(-p.size,-1,p.size*2,2); ctx.fillRect(-1,-p.size/2,2,p.size); ctx.restore();
+    } else if(p.k==="star"){
+      const s=p.size*t; ctx.fillStyle=p.color;
+      ctx.fillRect(p.x-s,p.y-1,s*2,2); ctx.fillRect(p.x-1,p.y-s,2,s*2);
+    } else if(p.k==="slash"){
+      const pr=1-t; ctx.strokeStyle=p.color; ctx.lineWidth=3; ctx.lineCap="round";
+      ctx.beginPath(); ctx.moveTo(p.x-18+pr*10, p.y-15);
+      ctx.quadraticCurveTo(p.x, p.y, p.x+18, p.y+15-pr*10); ctx.stroke(); ctx.lineCap="butt";
+    } else if(p.k==="proj"){
+      ctx.fillStyle=p.color; ctx.beginPath(); ctx.arc(p.x,p.y,p.size,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle="rgba(255,255,255,.75)"; ctx.beginPath(); ctx.arc(p.x-2,p.y-2,p.size*0.4,0,Math.PI*2); ctx.fill();
+    } else {
+      const s=p.size||2; ctx.fillStyle=p.color;
+      ctx.fillRect(Math.round(p.x-s/2),Math.round(p.y-s/2),s,s);
+    }
+  }
+  ctx.globalAlpha=1;
+}
+function endBtn(x,y,w,h,label,color){
+  ctx.fillStyle=color; roundRect(x,y,w,h,7); ctx.fill();
+  ctx.fillStyle="rgba(255,255,255,.20)"; roundRect(x+2,y+2,w-4,h/2-1,5); ctx.fill();
+  ctx.strokeStyle="#11151f"; ctx.lineWidth=2; roundRect(x,y,w,h,7); ctx.stroke();
+  text(label, x+w/2, y+h/2+4, 8, "#fff", "center");
+}
+function drawEndOverlay(){
+  const a = Math.min(1, (time-endAt)/350);          // entrée animée
+  const win = winner === "player";
+  ctx.fillStyle = "rgba(8,10,18,"+(0.82*a)+")"; ctx.fillRect(0,0,W,H);
+  // titre qui « tombe » et grossit
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.translate(160, 92);
+  const s = 1 + (1-a)*1.1;
+  ctx.scale(s, s);
+  const bob = a>=1 ? Math.sin(time/260)*2 : 0;
+  text(win ? "VICTORY!" : "DEFEAT...", 0, bob, 18, win ? "#ffd23f" : "#ff5b6e", "center");
+  ctx.restore();
+  // gain / perte
+  ctx.globalAlpha = a;
+  text(win ? "+"+(currentStake*2).toLocaleString()+" $CARDS" : "-"+currentStake.toLocaleString()+" coins",
+       160, 126, 9, win ? "#5ee07a" : "#ff8a8a", "center");
+  ctx.globalAlpha = 1;
+  // boutons (après l'anim d'entrée)
+  if(a >= 1){
+    if(rematchState === "asking"){
+      const dots = ".".repeat(1 + Math.floor(time/300)%3);
+      text("Asking opponent" + dots, 160, 180, 8, "#fff", "center");
+    } else if(rematchState === "declined"){
+      text("Opponent declined the rematch.", 160, 166, 7, "#ff8a8a", "center");
+      endBtn(112, 182, 96, 28, "HOME", "#5a607a");
+    } else {
+      const canRe = coins >= currentStake;
+      endBtn(58, 168, 94, 28, win ? "REMATCH" : "TRY AGAIN", canRe ? (win ? "#2e9e4f" : "#3a6ea5") : "#3a4252");
+      endBtn(168, 168, 94, 28, "HOME", "#5a607a");
+      if(canRe) text("Rematch needs opponent's OK", 160, 214, 6, "#9aa8c8", "center");
+      else text("Need " + currentStake.toLocaleString() + " $CARDS to rematch", 160, 214, 6, "#ff8a8a", "center");
+    }
+  }
+}
+
+function drawTeamDots(){
+  for(let i=0;i<3;i++){
+    // joueur : KO = gris, actif = vert clair, dispo = vert
+    if(i < playerTeam.length){
+      const f = playerTeam[i];
+      ctx.fillStyle = f.hp<=0 ? "#5a607a" : (i===playerIndex ? "#9cff7a" : "#69c779");
+    } else ctx.fillStyle = "#9aa8c8";
+    ctx.beginPath(); ctx.arc(20 + i*12, 170, 4, 0, Math.PI*2); ctx.fill();
+    if(i===playerIndex && i<playerTeam.length && playerTeam[i].hp>0){ ctx.strokeStyle="#1d6b2f"; ctx.lineWidth=1; ctx.stroke(); }
+
+    ctx.fillStyle = i < enemyTeam.length ? (i < enemyIndex ? "#5a607a" : "#ff6b6b") : "#9aa8c8";
+    ctx.beginPath(); ctx.arc(300 - i*12, 30, 4, 0, Math.PI*2); ctx.fill();
+  }
+}
+function drawBattle(){
+  const sx = shake ? (Math.random()*2-1)*shake : 0;
+  const sy = shake ? (Math.random()*2-1)*shake : 0;
+  ctx.save(); ctx.translate(sx, sy);
+  drawScene(); drawBattler(enemy, 240, 96, "enemy"); drawBattler(player, 78, 130, "player"); drawTeamDots(); drawFx(); drawPopups();
+  ctx.restore();
+  if(fxFlash > 0){ ctx.fillStyle = "rgba("+fxFlashColor+","+(fxFlash*0.6)+")"; ctx.fillRect(0,0,W,168); }
+  drawHud();
+  if(state === "end" && winner) drawEndOverlay();
+}
+
+/* ============================================================
+   MAIN LOOP
+   ============================================================ */
+function draw(){
+  ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0,0,W,H);
+  if(screen === "welcome") drawWelcome();
+  else if(screen === "hub") drawHub();
+  else if(screen === "arena") drawArena();
+  else if(screen === "packs") drawPacks();
+  else if(screen === "team") drawTeam();
+  else drawBattle();
+  // scanlines CRT (une seule fois)
+  ctx.fillStyle = "rgba(0,0,0,.05)"; for(let y = 0; y < H; y += 3) ctx.fillRect(0,y,W,1);
+}
+function update(dt){
+  time += dt;
+  for(const m of [player, enemy]){
+    if(Math.abs(m.displayHp - m.hp) < 0.4) m.displayHp = m.hp;
+    else m.displayHp += (m.hp - m.displayHp) * Math.min(1, dt/90);
+  }
+  if(shake > 0) shake = Math.max(0, shake - dt/40);
+  if(lunge.who){ lunge.t += dt; if(lunge.t >= lunge.dur) lunge.who = null; }
+  if(hitFlash.who){ hitFlash.t += dt/1000; if(hitFlash.t >= 0.55){ hitFlash.who = null; hitFlash.t = 0; } }
+  if(faintAnim.who){ faintAnim.t += dt; }
+  updateFx(dt);
+}
+let last = performance.now();
+function loop(now){ const dt = Math.min(50, now - last); last = now; update(dt); draw(); requestAnimationFrame(loop); }
+requestAnimationFrame(loop);
+
+/* ============================================================
+   BATTLE LOGIC
+   ============================================================ */
+function wait(ms){ return new Promise(r => setTimeout(r, ms)); }
+function doLunge(who, dur=380, mag=1){ lunge.who = who; lunge.t = 0; lunge.dur = dur; lunge.mag = mag; }
+function doCharge(who){ doLunge(who, 380, -0.5); }   // recule pour charger
+function doFlash(who){ hitFlash.who = who; hitFlash.t = 0; }
+async function performAttack(attacker, defender, atk, whoAtk, whoDef){
+  message = attacker.name + " used " + atk.name + "!";
+  await wait(600);
+  const style = attackStyle(atk.name);
+  const mult = effectiveness(atk.type, defender.type);
+  const dmg = Math.floor(atk.power * mult);
+
+  // --- phase d'approche, différente selon l'attaque ---
+  if(style === "projectile"){
+    beep(680, 0.05); spawnProjectile(whoAtk, whoDef, atk.type, 300);
+    await wait(310);
+  } else if(style === "double"){
+    doLunge(whoAtk, 190); beep(520, 0.04); await wait(160);
+    doFlash(whoDef); shake = 3; spawnSparks(atk.type, whoDef, 5); beep(560, 0.04);
+    await wait(170);
+    doLunge(whoAtk, 190); beep(600, 0.04); await wait(150);
+  } else if(style === "power"){
+    doCharge(whoAtk); beep(180, 0.22, "sawtooth", 0.16); await wait(400);
+    doLunge(whoAtk, 300); await wait(170);
+  } else { // slash
+    doLunge(whoAtk, 360); beep(520, 0.05); await wait(220);
+  }
+
+  // --- impact ---
+  defender.hp = Math.max(0, defender.hp - dmg);
+  noise(0.18); beep(140, 0.14, "sawtooth", 0.2); doFlash(whoDef);
+  shake = style === "power" ? 10 : (mult > 1 ? 7 : 4);
+  spawnAttackFx(atk.type, whoDef);
+  if(style === "slash") spawnSlash(whoDef);
+  if(style === "power") spawnRings(whoDef, atk.type);
+  spawnPopup("-" + dmg, whoDef, mult > 1 ? "#ffd23f" : "#fff");
+
+  await wait(450);
+  if(mult > 1) message = "It's super effective!";
+  else if(mult < 1) message = "It's not very effective...";
+  else message = atk.name + " dealt " + dmg + " damage!";
+  await wait(800); return defender.hp <= 0;
+}
+async function playerAttack(atk){
+  state = "busy";
+  if(await performAttack(player, enemy, atk, "player", "enemy")) return finish("player");
+  await enemyTurn();
+}
+async function enemyTurn(){
+  let atk;
+  if(Math.random() < 0.55){
+    atk = enemy.attacks.reduce((best,a)=>{
+      const s = a.power * effectiveness(a.type, player.type);
+      const sb = best.power * effectiveness(best.type, player.type);
+      return s > sb ? a : best;
+    });
+  } else atk = enemy.attacks[Math.floor(Math.random()*enemy.attacks.length)];
+  if(await performAttack(enemy, player, atk, "enemy", "player")) return finish("enemy");
+  state = "main"; cursor = 0; message = "What will you do?";
+}
+function finish(who){
+  if(who === "player"){
+    enemyTeam[enemyIndex].hp = 0;
+    syncPlayerHp();                       // mémorise les PV actuels du joueur
+    message = enemy.name + " fainted!";
+    state = "busy";
+    faintAnim.who = "enemy"; faintAnim.t = 0;     // K.O. animé
+    shake = 12; fxFlash = 0.5; fxFlashColor = "255,255,255";
+    beep(120,.2,"sawtooth",.2);
+    setTimeout(()=>jingle([[523,.08],[659,.08],[784,.12]]), 350);
+
+    setTimeout(()=>{
+      enemyIndex++;
+      if(enemyIndex >= enemyTeam.length){
+        winner = "player";
+        coins += currentStake * 2;        // winner takes all (mise x2)
+        winStreak++;
+        saveProfile();
+        state = "end"; endAt = time; rematchState = null;
+        message = "Victory! You win " + (currentStake*2).toLocaleString() + " coins!";
+      } else {
+        loadEnemyFighter();               // SEUL l'ennemi change — le joueur garde ses PV
+        state = "main";
+        cursor = 0;
+        message = enemy.name + " enters!";
+      }
+    }, 950);
+    return;
+  }
+
+  playerTeam[playerIndex].hp = 0;
+  message = player.name + " fainted!";
+  state = "busy";
+  faintAnim.who = "player"; faintAnim.t = 0;      // K.O. animé
+  shake = 12; fxFlash = 0.5; fxFlashColor = "255,90,90";
+  beep(90,.28,"sawtooth",.2);
+
+  setTimeout(()=>{
+    const next = firstAlivePlayer();
+    if(next < 0){
+      winner = "enemy";
+      winStreak = 0;
+      state = "end"; endAt = time; rematchState = null;
+      message = "Defeat! You lost " + currentStake.toLocaleString() + " coins.";
+    } else {
+      playerIndex = next;
+      loadPlayerFighter();                // SEUL le joueur change — l'ennemi garde ses PV
+      state = "main";
+      cursor = 0;
+      message = player.name + " joins!";
+    }
+  }, 950);
+}
+
+function resetGame(){
+  popups.length = 0;
+  fx.length = 0; fxFlash = 0;
+  faintAnim.who = null; faintAnim.t = 0; endAt = 0; rematchState = null;
+  winner = null;
+  shake = 0;
+  state = "main";
+  cursor = 0;
+  message = "3v3 Arena Battle!";
+}
+function startArena(){
+  if(!beginOnlineMatchmaking()) return;
+  syncBattleFromTeam();
+  resetGame();
+  screen = "battle";
+  beep(680,.08);
+}
+// entrer dans un combat parié : on retire la mise, victoire = x2
+function enterArena(i){
+  const tier = arenaTiers[i];
+  if(coins < tier.stake){ beep(110,.18); return false; }
+  coins -= tier.stake;
+  currentStake = tier.stake;
+  arenaDifficulty = tier.mult;        // les ennemis sont plus forts dans les hauts paliers
+  saveProfile();
+  startArena();
+  return true;
+}
+// le rematch dépend de l'adversaire (et devient rare si tu farms les victoires)
+function rematchAcceptChance(){ return Math.max(0.2, 0.7 - winStreak*0.15); }
+function requestRematch(){
+  if(coins < currentStake){ beep(110,.16); return; }
+  rematchState = "asking"; rematchAt = time; beep(520,.06);
+  setTimeout(()=>{
+    if(Math.random() < rematchAcceptChance()){
+      coins -= currentStake; saveProfile();
+      rematchState = null;
+      beep(740,.06); setTimeout(()=>beep(920,.06),80);
+      startArena();                       // l'adversaire accepte : on refait un combat
+    } else {
+      rematchState = "declined";          // refus : pas de rematch
+      beep(160,.22,"sawtooth",.2);
+    }
+  }, 850);
+}
+function rollRarity(odds){
+  const roll = Math.random()*100;
+  let sum = 0;
+  for(const r of ["COMMON","RARE","EPIC","LEGENDARY"]){
+    sum += odds[r] || 0;
+    if(roll <= sum) return r;
+  }
+  return "COMMON";
+}
+function randomCardByRarity(rarity){
+  const pool = cardDatabase.filter(c=>c.rarity === rarity);
+  const chosen = pool[Math.floor(Math.random()*pool.length)] || cardDatabase[0];
+  return normalizeCard({...chosen, basePower: chosen.power, level: 1, id: Date.now() + "-" + Math.random().toString(16).slice(2)});
+}
+function dismantleValue(card){
+  return {COMMON:4, RARE:10, EPIC:26, LEGENDARY:70}[card.rarity] || 4;
+}
+function levelFromPowerBonus(card){
+  return Math.floor((card.power - card.basePower) / 18) + 1;
+}
+
+function getEquippedCards(){
+  return equippedIds.map(id=>ownedCards.find(c=>c.id===id)).filter(Boolean);
+}
+function isEquipped(card){
+  return card && equippedIds.includes(card.id);
+}
+function toggleEquip(card){
+  if(!card) return;
+  if(isEquipped(card)){
+    equippedIds = equippedIds.filter(id=>id !== card.id);
+    beep(260,.06);
+  } else {
+    if(equippedIds.length >= 3){
+      beep(110,.14);
+      return;
+    }
+    equippedIds.push(card.id);
+    beep(760,.06);
+  }
+  saveProfile();
+}
+function cleanEquipped(){
+  equippedIds = equippedIds.filter(id=>ownedCards.some(c=>c.id===id));
+}
+function makeFighterFromCard(card){
+  const hp = Math.max(90, 80 + Math.floor(card.power * 0.9));
+  return {
+    source: card,
+    name: card.name,
+    type: card.type,
+    level: card.level || 1,
+    maxHp: hp,
+    hp: hp,
+    power: card.power
+  };
+}
+
+function makeEnemyFighter(base){
+  const power = Math.round(base.power * arenaDifficulty);
+  const hp = Math.floor((90 + base.power * 0.85) * arenaDifficulty);
+  const lvlBoost = Math.round((arenaDifficulty - 1) * 12);   // niveau affiché plus haut en GOLD
+  return {
+    name: base.name,
+    type: base.type,
+    level: 1 + Math.floor(Math.random()*4) + Math.max(0, lvlBoost),
+    maxHp: hp,
+    hp: hp,
+    power: power
+  };
+}
+
+function syncBattleFromTeam(){
+  cleanEquipped();
+
+  let selected = getEquippedCards().slice(0,3);
+  // compléter jusqu'à 3 avec les meilleures cartes non déjà choisies (équité vs 3 ennemis)
+  if(selected.length > 0 && selected.length < 3){
+    const ids = new Set(selected.map(c=>c.id));
+    for(const c of getSortedCards()){
+      if(selected.length >= 3) break;
+      if(!ids.has(c.id)){ selected.push(c); ids.add(c.id); }
+    }
+  }
+  if(selected.length === 0) selected = ownedCards.slice(0,3);
+
+  // If player has no cards yet, create test starters so Arena always works.
+  if(selected.length === 0){
+    selected = [
+      {name:"PIKACHU", type:"elec", level:1, power:52, basePower:52, rarity:"COMMON", id:"starter-pika"},
+      {name:"CHARMANDER", type:"fire", level:1, power:60, basePower:60, rarity:"RARE", id:"starter-char"},
+      {name:"BULBASAUR", type:"grass", level:1, power:57, basePower:57, rarity:"RARE", id:"starter-bulba"}
+    ];
+  }
+
+  playerTeam = selected.map(makeFighterFromCard);
+
+  const enemyPool = [
+    {name:"GOBLIN", type:"grass", power:70},
+    {name:"DRAKE", type:"fire", power:95},
+    {name:"HYDRON", type:"water", power:110},
+    {name:"VOLTCAT", type:"elec", power:85},
+    {name:"NIGHTFANG", type:"normal", power:120}
+  ];
+
+  enemyTeam = [];
+  for(let i=0;i<3;i++){
+    enemyTeam.push(makeEnemyFighter(enemyPool[Math.floor(Math.random()*enemyPool.length)]));
+  }
+
+  playerIndex = 0;
+  enemyIndex = 0;
+  loadCurrentFighters();
+}
+
+function loadPlayerFighter(){
+  faintAnim.who = null;
+  const p = playerTeam[playerIndex];
+  player.name = p.name;
+  player.type = p.type;
+  player.level = p.level;
+  player.maxHp = p.maxHp;
+  player.hp = p.hp;                 // PV mémorisés (plein si neuf, partiels si déjà combattu)
+  player.displayHp = p.hp;
+  player.attacks = [
+    {name:"STRIKE", power:Math.max(14, Math.floor(p.power * 0.20)), type:"normal"},
+    {name:"BLAST", power:Math.max(20, Math.floor(p.power * 0.30)), type:p.type},
+    {name:"QUICK HIT", power:Math.max(16, Math.floor(p.power * 0.22)), type:"normal"},
+    {name:"POWER", power:Math.max(24, Math.floor(p.power * 0.38)), type:p.type}
+  ];
+}
+function loadEnemyFighter(){
+  faintAnim.who = null;
+  const e = enemyTeam[enemyIndex];
+  enemy.name = e.name;
+  enemy.type = e.type;
+  enemy.level = e.level;
+  enemy.maxHp = e.maxHp;
+  enemy.hp = e.hp;
+  enemy.displayHp = e.hp;
+  enemy.attacks = [
+    {name:"STRIKE", power:Math.max(12, Math.floor(e.power * 0.18)), type:"normal"},
+    {name:"BURST", power:Math.max(18, Math.floor(e.power * 0.28)), type:e.type},
+    {name:"QUICK HIT", power:Math.max(14, Math.floor(e.power * 0.20)), type:"normal"},
+    {name:"ULTIMATE", power:Math.max(22, Math.floor(e.power * 0.34)), type:e.type}
+  ];
+}
+function loadCurrentFighters(){ loadPlayerFighter(); loadEnemyFighter(); }
+function syncPlayerHp(){ if(playerTeam[playerIndex]) playerTeam[playerIndex].hp = Math.max(0, Math.round(player.hp)); }
+function firstAlivePlayer(){
+  for(let i=0;i<playerTeam.length;i++){ if(playerTeam[i].hp > 0) return i; }
+  return -1;
+}
+// changement de combattant (coûte le tour)
+async function doSwap(idx){
+  if(idx === playerIndex){ message = "Already in battle!"; beep(220,.06); return; }
+  if(!playerTeam[idx] || playerTeam[idx].hp <= 0){ beep(110,.16); return; }
+  syncPlayerHp();
+  playerIndex = idx;
+  loadPlayerFighter();
+  state = "busy";
+  message = player.name + " switched in!";
+  beep(680,.06); setTimeout(()=>beep(880,.06),80);
+  await wait(750);
+  await enemyTurn();    // l'ennemi attaque pendant le changement
+}
+
+function selectedCollection(){
+  const sorted = getSortedCards();
+  if(!sorted.length) return null;
+  collectionCursor = Math.max(0, Math.min(collectionCursor, sorted.length-1));
+  return sorted[collectionCursor];
+}
+function getSortedCards(){
+  return [...ownedCards].sort((a,b)=>(rarityRank[b.rarity]-rarityRank[a.rarity]) || (b.power-a.power) || a.name.localeCompare(b.name));
+}
+function getTargetCard(){
+  return ownedCards.find(c=>c.id === powerTargetId) || null;
+}
+function startDismantleTarget(card){
+  if(!card){ beep(120,.15); return; }
+  powerTargetId = card.id;
+  dismantleMode = true;
+  beep(520,.06);
+}
+
+function toggleMaterial(card){
+  const target = getTargetCard();
+  if(!target || !card || card.id === target.id) return;
+
+  const exists = selectedMaterials.includes(card.id);
+  if(exists){
+    selectedMaterials = selectedMaterials.filter(id=>id !== card.id);
+    beep(240,.04);
+  } else {
+    selectedMaterials.push(card.id);
+    beep(520,.04);
+  }
+}
+
+function applyDismantle(){
+  const target = getTargetCard();
+  if(!target || selectedMaterials.length === 0){
+    beep(120,.15);
+    return;
+  }
+
+  let totalGain = 0;
+
+  selectedMaterials.forEach(id=>{
+    const card = ownedCards.find(c=>c.id === id);
+    if(card){
+      totalGain += dismantleValue(card);
+    }
+  });
+
+  ownedCards = ownedCards.filter(c=>!selectedMaterials.includes(c.id));
+
+  const updatedTarget = ownedCards.find(c=>c.id === target.id);
+  if(updatedTarget){
+    updatedTarget.power += totalGain;
+    updatedTarget.level = levelFromPowerBonus(updatedTarget);
+  }
+
+  selectedMaterials = [];
+  cleanEquipped();
+  saveProfile();
+
+  jingle([[330,.05],[520,.05],[660,.05],[920,.12]]);
+}
+function cancelDismantle(){
+  powerTargetId = null;
+  dismantleMode = false;
+  selectedMaterials = [];
+  beep(220,.06);
+}
+function dismantleIntoTarget(material){
+  const target = getTargetCard();
+  if(!target || !material || target.id === material.id || ownedCards.length <= 1){
+    beep(120,.15);
+    return;
+  }
+  const idx = ownedCards.findIndex(c=>c.id === material.id);
+  if(idx < 0){ beep(120,.15); return; }
+
+  const gain = dismantleValue(material);
+  target.power += gain;
+  target.level = levelFromPowerBonus(target);
+
+  ownedCards.splice(idx, 1);
+  collectionCursor = Math.max(0, Math.min(collectionCursor, ownedCards.length-1));
+  saveProfile();
+  jingle([[330,.06],[440,.06],[660,.10]]);
+}
+async function buySelectedPack(){
+  if(!(await requireWallet())) return;
+  const p = packOptions[packCursor];
+  if(coins < p.cost){ message = "Not enough coins!"; beep(110,.15); return; }
+  coins -= p.cost;
+  latestPackPulls = [];
+  for(let i=0;i<p.cards;i++){
+    latestPackPulls.push(randomCardByRarity(rollRarity(p.odds)));
+  }
+  ownedCards.push(...latestPackPulls);
+  saveProfile();
+  jingle([[784,.08],[988,.08],[1175,.12]]);
+}
+function moveCursor(dx, dy, cols, count){
+  let c = cursor%cols, r = Math.floor(cursor/cols);
+  const rows = Math.ceil(count/cols);
+  c = (c+dx+cols)%cols; r = (r+dy+rows)%rows;
+  let next = r*cols + c; if(next >= count) next = count-1;
+  cursor = next; beep(330, 0.04);
+}
+
+
+/* ============================================================
+   MOUSE / TOUCH CONTROLS
+   ============================================================ */
+function handleCanvasClick(px, py){
+  if(audio.state === "suspended") audio.resume();
+
+  // Phantom wallet button in top HUD
+  if(pointIn(px,py,238,8,74,26)){
+    if(walletConnected) disconnectWallet();
+    else connectPhantomWallet();
+    return;
+  }
+
+  if(screen === "welcome"){
+    if(pointIn(px,py,64,158,192,32)){ editName(); return; }
+    if(pointIn(px,py,108,206,104,30)){
+      if(nameSet){ screen = "hub"; beep(680,.08); }
+      else editName();
+    }
+    return;
+  }
+
+  // taper sur le nom (en dehors du combat) = changer de pseudo
+  if(screen !== "battle" && pointIn(px,py,8,8,126,26)){ editName(); return; }
+
+  if(screen === "hub"){
+    // right-side hub buttons
+    if(pointIn(px,py,208,182,106,32) || pointIn(px,py,220,194,82,21)){ hubCursor = 0; screen = "arena"; arenaCursor = 0; beep(620,.06); return; }
+    if(pointIn(px,py,208,214,106,30) || pointIn(px,py,220,221,82,21)){ hubCursor = 1; screen = "packs"; packCursor = 0; latestPackPulls = []; beep(620,.06); return; }
+    if(pointIn(px,py,208,244,106,36) || pointIn(px,py,220,248,82,21)){ hubCursor = 2; screen = "team"; beep(620,.06); return; }
+    return;
+  }
+
+  if(screen === "arena"){
+    for(let i=0;i<arenaTiers.length;i++){
+      const x = 16 + i*98;
+      if(pointIn(px,py,x,84,92,132)){ arenaCursor = i; enterArena(i); return; }
+    }
+    if(pointIn(px,py,0,224,W,40)){ screen = "hub"; beep(220,.06); }   // zone bas = retour
+    return;
+  }
+
+  if(screen === "packs"){
+    // select packs
+    for(let i=0;i<packOptions.length;i++){
+      const x = 26 + i*94;
+      if(pointIn(px,py,x-8,91,82,42)){ packCursor = i; latestPackPulls = []; beep(330,.04); return; }
+    }
+    // buy/open again/back
+    if(latestPackPulls.length){
+      if(pointIn(px,py,34,264,112,18)){ buySelectedPack(); return; }
+      if(pointIn(px,py,174,264,86,18)){ screen = "hub"; beep(220,.06); return; }
+    } else {
+      if(pointIn(px,py,42,252,120,22)){ buySelectedPack(); return; }
+      if(pointIn(px,py,184,252,86,22)){ screen = "hub"; beep(220,.06); return; }
+    }
+    return;
+  }
+
+  if(screen === "team"){
+    const sorted = getSortedCards();
+    const pageSize = 6;
+    const page = Math.floor(collectionCursor / pageSize);
+    const startIndex = page * pageSize;
+    const pages = Math.ceil(sorted.length / pageSize);
+    // flèches de page
+    if(pages > 1){
+      if(pointIn(px,py,184,116,14,22)){ if(page>0){ collectionCursor=(page-1)*pageSize; beep(330,.05); } else beep(120,.04); return; }
+      if(pointIn(px,py,184,196,14,22)){ if(page<pages-1){ collectionCursor=Math.min(sorted.length-1,(page+1)*pageSize); beep(330,.05); } else beep(120,.04); return; }
+    }
+    for(let i=0;i<Math.min(pageSize, sorted.length-startIndex);i++){
+      const gx = 22 + (i%3)*56;
+      const gy = 124 + Math.floor(i/3)*62;
+      if(pointIn(px,py,gx,gy,48,54)){
+        const clickedCard = sorted[startIndex + i];
+        collectionCursor = startIndex + i;
+
+        if(dismantleMode){
+          const target = getTargetCard();
+          if(target && clickedCard.id !== target.id){
+            toggleMaterial(clickedCard);
+          } else {
+            beep(120,.04);
+          }
+        } else {
+          beep(330,.04);
+        }
+        return;
+      }
+    }
+
+    const selected = sorted[collectionCursor];
+
+    if(dismantleMode && getTargetCard()){
+      if(pointIn(px,py,18,256,92,18)){ applyDismantle(); return; }
+      if(pointIn(px,py,118,256,72,18)){ selectedMaterials = []; beep(220,.05); return; }
+      if(pointIn(px,py,218,256,76,18)){ cancelDismantle(); screen = "hub"; beep(220,.06); return; }
+    } else {
+      if(pointIn(px,py,18,256,70,18)){ toggleEquip(selected); return; }
+      if(pointIn(px,py,96,256,94,18)){ startDismantleTarget(selected); return; }
+      if(pointIn(px,py,218,256,76,18)){ screen = "hub"; beep(220,.06); return; }
+    }
+    return;
+  }
+
+  // battle screen mouse controls
+  if(screen === "battle"){
+    if(state === "busy") return;
+    if(state === "end"){
+      if(time - endAt < 350 || rematchState === "asking") return;
+      if(rematchState === "declined"){
+        if(pointIn(px,py,112,182,96,28)){ screen = "hub"; hubCursor = 0; beep(220,.06); }
+        return;
+      }
+      if(coins >= currentStake && pointIn(px,py,58,168,94,28)){ requestRematch(); }
+      else if(pointIn(px,py,168,168,94,28)){ screen = "hub"; hubCursor = 0; beep(220,.06); }
+      return;
+    }
+
+    const pyb = 178;
+    if(state === "main"){
+      const items = [
+        {x:218,y:201,w:88,h:22,idx:0},
+        {x:218,y:229,w:88,h:22,idx:1},
+        {x:218,y:257,w:88,h:22,idx:2}
+      ];
+      for(const it of items){
+        if(pointIn(px,py,it.x,it.y,it.w,it.h)){
+          cursor = it.idx; beep(620,.06);
+          if(cursor === 0){ state = "attack"; cursor = 0; message = "Choose a move!"; }
+          else if(cursor === 1){ state = "swap"; cursor = playerIndex; message = "Switch to which fighter?"; }
+          else if(cursor === 2){ screen = "hub"; hubCursor = 0; beep(220,.06); }
+          return;
+        }
+      }
+    } else if(state === "swap"){
+      for(let i=0;i<playerTeam.length;i++){
+        const ry = pyb + 38 + i*22;       // aligné sur le panneau (py=178)
+        if(pointIn(px,py,10,ry-14,190,20)){ cursor = i; doSwap(i); return; }
+      }
+      if(pointIn(px,py,208,178,106,104)){ state = "main"; cursor = 0; message = "What will you do?"; beep(220,.06); }
+    } else if(state === "attack"){
+    if(pvpMode && localTurn && (event.key === "Enter" || event.key === " ")){ sendPvpAttack(cursor); return; }
+      const moves = [
+        {x:22,y:193,w:88,h:24,idx:0},
+        {x:114,y:193,w:88,h:24,idx:1},
+        {x:22,y:223,w:88,h:24,idx:2},
+        {x:114,y:223,w:88,h:24,idx:3}
+      ];
+      for(const m of moves){
+        if(pointIn(px,py,m.x,m.y,m.w,m.h)){
+          cursor = m.idx;
+          (pvpMode ? sendPvpAttack(cursor) : playerAttack(player.attacks[cursor]));
+          return;
+        }
+      }
+      if(pointIn(px,py,208,178,106,104)){ state = "main"; cursor = 0; message = "What will you do?"; beep(220,.06); }
+    }
+  }
+}
+
+canvas.addEventListener("click", e => {
+  const p = canvasPoint(e);
+  handleCanvasClick(p.x, p.y);
+});
+canvas.addEventListener("touchstart", e => {
+  e.preventDefault();
+  if(e.touches && e.touches[0]){
+    const p = canvasPoint(e.touches[0]);
+    handleCanvasClick(p.x, p.y);
+  }
+}, {passive:false});
+// molette : faire défiler la collection
+canvas.addEventListener("wheel", e => {
+  if(screen !== "team") return;
+  e.preventDefault();
+  const sorted = getSortedCards();
+  if(!sorted.length) return;
+  const step = e.deltaY > 0 ? 3 : -3;
+  collectionCursor = Math.max(0, Math.min(sorted.length-1, collectionCursor + step));
+  beep(330,.03);
+}, {passive:false});
+
+/* ============================================================
+   FULLSCREEN
+   ============================================================ */
+function toggleFullscreen(){
+  const el = document.documentElement;
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  if(!fsEl){ (el.requestFullscreen || el.webkitRequestFullscreen || function(){}).call(el); }
+  else { (document.exitFullscreen || document.webkitExitFullscreen || function(){}).call(document); }
+}
+document.getElementById("fsBtn").addEventListener("click", toggleFullscreen);
+
+/* ============================================================
+   CONTROLS
+   ============================================================ */
+document.addEventListener("keydown", e => {
+  if(audio.state === "suspended") audio.resume();
+  if(e.key === "f" || e.key === "F"){ toggleFullscreen(); return; }
+  if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Enter","Escape","Backspace","d","D"].includes(e.key)) e.preventDefault();
+
+  if(screen === "welcome"){
+    if(e.key === "Enter"){
+      if(nameSet) screen = "hub";
+      else editName();
+    }
+    return;
+  }
+
+  // HUB
+  if(screen === "hub"){
+    if(e.key === "ArrowUp"){ hubCursor = (hubCursor+2)%3; beep(330,.04); }
+    if(e.key === "ArrowDown"){ hubCursor = (hubCursor+1)%3; beep(330,.04); }
+    if(e.key === "Enter"){
+      beep(620,.06);
+      if(hubCursor === 0){ screen = "arena"; arenaCursor = 0; }
+      else if(hubCursor === 1){ screen = "packs"; packCursor = 0; }
+      else if(hubCursor === 2) screen = "team";
+    }
+    return;
+  }
+  if(screen === "arena"){
+    if(e.key === "Escape" || e.key === "Backspace"){ screen = "hub"; beep(220,.06); return; }
+    if(e.key === "ArrowLeft"){ arenaCursor = (arenaCursor+2)%3; beep(330,.04); }
+    if(e.key === "ArrowRight"){ arenaCursor = (arenaCursor+1)%3; beep(330,.04); }
+    if(e.key === "ArrowUp"){ arenaCursor = (arenaCursor+2)%3; beep(330,.04); }
+    if(e.key === "ArrowDown"){ arenaCursor = (arenaCursor+1)%3; beep(330,.04); }
+    if(e.key === "Enter") enterArena(arenaCursor);
+    return;
+  }
+  if(screen === "packs"){
+    if(e.key === "Escape" || e.key === "Backspace"){ screen = "hub"; beep(220,.06); return; }
+    if(e.key === "ArrowUp"){ packCursor = (packCursor+2)%3; beep(330,.04); }
+    if(e.key === "ArrowDown"){ packCursor = (packCursor+1)%3; beep(330,.04); }
+    if(e.key === "Enter") buySelectedPack();
+    return;
+  }
+  if(screen === "team"){
+    const count = ownedCards.length;
+    if(count > 0){
+      if(e.key === "ArrowLeft"){ collectionCursor = Math.max(0, collectionCursor-1); beep(330,.04); }
+      if(e.key === "ArrowRight"){ collectionCursor = Math.min(count-1, collectionCursor+1); beep(330,.04); }
+      if(e.key === "ArrowUp"){ collectionCursor = Math.max(0, collectionCursor-3); beep(330,.04); }
+      if(e.key === "ArrowDown"){ collectionCursor = Math.min(count-1, collectionCursor+3); beep(330,.04); }
+      if(e.key === "d" || e.key === "D"){ dismantleSelectedCard(); }
+      if(e.key === "u" || e.key === "U"){ upgradeSelectedCard(); }
+    }
+    if(e.key === "Escape" || e.key === "Backspace"){ if(dismantleMode){ cancelDismantle(); } else { screen = "hub"; beep(220,.06); } }
+    return;
+  }
+
+  // BATTLE
+  if(e.key === "Escape"){
+    if(state === "attack" || state === "swap"){ beep(220,.06); state = "main"; cursor = 0; message = "What will you do?"; return; }
+    screen = "hub"; hubCursor = 0; beep(220,.06); return;
+  }
+  if(state === "end"){
+    if(e.key === "Enter" && rematchState === null && coins >= currentStake){ requestRematch(); }
+    return;
+  }
+  if(state === "busy") return;
+
+  const cols = (state === "attack") ? 2 : 1;
+  const count = (state === "attack") ? 4 : (state === "swap") ? playerTeam.length : 3;
+  switch(e.key){
+    case "ArrowUp":    moveCursor(0,-1,cols,count); break;
+    case "ArrowDown":  moveCursor(0, 1,cols,count); break;
+    case "ArrowLeft":  if(cols>1) moveCursor(-1,0,cols,count); break;
+    case "ArrowRight": if(cols>1) moveCursor( 1,0,cols,count); break;
+    case "Backspace":
+      if(state === "attack" || state === "swap"){ beep(220,.06); state = "main"; cursor = 0; message = "What will you do?"; }
+      break;
+    case "Enter":
+      beep(620, 0.06);
+      if(state === "main"){
+        if(cursor === 0){ state = "attack"; cursor = 0; message = "Choose a move!"; }
+        else if(cursor === 1){ state = "swap"; cursor = playerIndex; message = "Switch to which fighter?"; }
+        else if(cursor === 2){ screen = "hub"; hubCursor = 0; beep(220,.06); }
+      } else if(state === "attack") (pvpMode ? sendPvpAttack(cursor) : playerAttack(player.attacks[cursor]));
+      else if(state === "swap") doSwap(cursor);
+      break;
+  }
+});
+
+if(document.fonts && document.fonts.ready){ document.fonts.ready.then(()=>{}); }
+
+// --- saisie du pseudo (champ intégré) ---
+document.getElementById("nameOk").addEventListener("click", commitName);
+document.getElementById("nameField").addEventListener("keydown", e => {
+  e.stopPropagation();                 // ne pas déclencher les raccourcis du jeu
+  if(e.key === "Enter"){ e.preventDefault(); commitName(); }
+});
+
+window.addEventListener("load", ()=>{
+  const btn = document.getElementById("phantomConnectBtn");
+  if(btn){
+    btn.onclick = async ()=>{
+      if(walletConnected) await disconnectWallet();
+      else await connectPhantomWallet();
+    };
+  }
+  updatePhantomButton();
+
+  // compteur "Players online" (simulé : pas de backend, juste de l'ambiance)
+  const pc = document.getElementById("playersCount");
+  if(pc){
+    let n = 160 + Math.floor(Math.random()*180);   // ~160..340
+    const render = ()=> pc.textContent = n.toLocaleString();
+    render();
+    setInterval(()=>{
+      n += Math.floor(Math.random()*9) - 4;          // dérive de ±4
+      if(n < 90)  n += 7;
+      if(n > 520) n -= 7;
+      render();
+    }, 3500);
+  }
+});
+
+</script>
+</body>
+</html>
